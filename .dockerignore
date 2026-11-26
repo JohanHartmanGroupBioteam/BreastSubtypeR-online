@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!app.R
+!shiny-server.conf
+!deps/
+deps/**
+!deps/sources.tsv
+!deps/assets.sha256
+!deps/package.tsv
+!deps/install.sh
+!deps/verify.R

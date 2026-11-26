@@ -1,0 +1,63 @@
+name: Publish an approved BreastSubtypeR Online image
+on:
+  workflow_dispatch:
+    inputs:
+      package_sha:
+        description: Approved full BreastSubtypeR commit
+        required: true
+        type: string
+      deployment_sha:
+        description: Approved full deployment repository commit on main
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: ghcr-breastsubtyper-online-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event.repository.private == false && github.repository == 'JohanHartmanGroupBioteam/BreastSubtypeR-online' && github.ref == 'refs/heads/main'
+    environment: ghcr-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify release inputs
+        env:
+          PACKAGE_SHA: ${{ inputs.package_sha }}
+          DEPLOYMENT_SHA: ${{ inputs.deployment_sha }}
+        run: |
+          set -eu
+          test "$GITHUB_SHA" = "$DEPLOYMENT_SHA"
+          test "$(git rev-parse HEAD)" = "$DEPLOYMENT_SHA"
+          test "$(tail -1 deps/package.tsv | cut -f3)" = "$PACKAGE_SHA"
+          version=$(tail -1 deps/package.tsv | cut -f2)
+          echo "TAG=v${version}-${PACKAGE_SHA:0:12}-$DEPLOYMENT_SHA" >> "$GITHUB_ENV"
+      - name: Build one OCI archive with build provenance
+        run: |
+          docker buildx create --driver docker-container --name bsr-release --use
+          docker buildx build --platform linux/amd64 --provenance=mode=max \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --metadata-file "$RUNNER_TEMP/build-metadata.json" \
+            -t "ghcr.io/johanhartmangroupbioteam/breastsubtyper-online:$TAG" \
+            --output "type=oci,dest=$RUNNER_TEMP/release.oci.tar" .
+      - name: Validate the AMD64 image from that archive
+        run: |
+          skopeo --override-os linux --override-arch amd64 copy \
+            "oci-archive:$RUNNER_TEMP/release.oci.tar" docker-daemon:breastsubtyper-online:release-check
+          python3 validation/verify-oci.py "$RUNNER_TEMP/release.oci.tar" "$RUNNER_TEMP/build-metadata.json" \
+            "$(docker image inspect --format '{{.Id}}' breastsubtyper-online:release-check)"
+          bash validation/verify.sh breastsubtyper-online:release-check "$RUNNER_TEMP/bsr-results"
+      - name: Publish the validated archive to a new version tag
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash validation/publish.sh
+      - name: Record aggregate measurements
+        if: always()
+        run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" >> "$GITHUB_STEP_SUMMARY"

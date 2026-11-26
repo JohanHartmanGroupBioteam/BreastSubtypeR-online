@@ -1,0 +1,33 @@
+name: Build and test BreastSubtypeR Online
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Record the standard Ubuntu runner
+        env:
+          HOST_KIND: ${{ runner.environment }}
+        run: |
+          test "$HOST_KIND" = github-hosted
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          echo "$PRETTY_NAME; kernel=$(uname -r); runner_image=$ImageOS/$ImageVersion"
+          echo "visible_cpus=$(nproc)"; grep MemTotal /proc/meminfo
+      - name: Build the locked AMD64 image
+        run: |
+          docker buildx build --platform linux/amd64 --load \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t breastsubtyper-online:prototype .
+      - name: Test the running image under the target limits
+        run: bash validation/verify.sh breastsubtyper-online:prototype "$RUNNER_TEMP/bsr-results"
+      - name: Record aggregate measurements
+        if: always()
+        run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" | tee -a "$GITHUB_STEP_SUMMARY"
