@@ -34,4 +34,5 @@ cp "$spec/package.tsv" /opt/bsr/provenance/
 dpkg-query -W -f='${binary:Package}\t${Version}\n' > /opt/bsr/provenance/os-packages.tsv
 dpkg-query -W -f='${Version}\n' shiny-server > /opt/bsr/provenance/shiny-server-version
 Rscript --vanilla -e 'd <- installed.packages(); write.table(d[,c("Package","Version","LibPath")],"/opt/bsr/provenance/installed-r.tsv",row.names=FALSE,quote=FALSE,sep="\t")'
-chmod -R a-w /opt/bsr
+# Dependencies stay root-owned. Sass copies source modes to worker-owned temporary files.
+chmod -R u+rwX,go-w /opt/bsr

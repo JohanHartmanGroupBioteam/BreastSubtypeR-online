@@ -43,6 +43,10 @@ python3 validation/cgroups.py "$container" "$result/before.json"
 timeout 150s bash -c 'until curl -fsS --max-time 12 http://127.0.0.1:3838/ -o "$1" 2>/dev/null && grep -q "iBreastSubtypeR" "$1"; do sleep 1; done' _ "$work/page.html"
 finish=$(date +%s%N)
 echo "first_app_html_ms=$(( (finish-start)/1000000 ))" | tee "$result/startup.txt"
+# A second request exercises replacement of CSS attachments in the running worker.
+curl --fail --silent --show-error --max-time 20 http://127.0.0.1:3838/ -o "$work/second.html"
+grep -q "iBreastSubtypeR" "$work/second.html"
+echo "PASS successive Shiny page requests"
 # Record browser-ready timing separately from the wait for first application HTML.
 docker cp "$container:/opt/bsr/provenance/." "$result/"
 mkdir "$work/tcga"
