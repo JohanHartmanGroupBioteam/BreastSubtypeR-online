@@ -17,7 +17,8 @@ async function settled(page) {
     await page.waitForFunction(() => !document.documentElement.classList.contains('shiny-busy'));
 }
 async function checkDataset(browser, id) {
-    const ctx = await browser.newContext({acceptDownloads: true, serviceWorkers: 'block'});
+    const ctx = await browser.newContext({acceptDownloads: true, serviceWorkers: 'block',
+        viewport: {width: 1450, height: 1050}});
     try {
         await ctx.route('**/*', route => {
             const u = new URL(route.request().url());
@@ -27,9 +28,55 @@ async function checkDataset(browser, id) {
         const page = await ctx.newPage();
         page.setDefaultTimeout(120000);
         const navigationStart = Date.now();
-        await page.goto(url);
-        await page.waitForFunction(() => window.Shiny?.shinyapp?.isConnected() &&
-            document.querySelector('#auto_chip')?.innerText.trim());
+        // Diagnostics are limited to a fresh session, before loading any dataset.
+        const startupErrors = [];
+        const startupFailures = [];
+        const sockets = {opened: 0, closed: 0, errors: 0};
+        const onError = e => startupErrors.push(e.message.slice(0, 240));
+        const onSocket = socket => {
+            sockets.opened++;
+            socket.on('close', () => sockets.closed++);
+            socket.on('socketerror', () => sockets.errors++);
+        };
+        const onFailure = request => startupFailures.push([request.failure()?.errorText,
+            new URL(request.url()).pathname]);
+        const onResponse = response => {
+            if (response.status() >= 400)
+                startupFailures.push([response.status(), new URL(response.url()).pathname]);
+        };
+        page.on('pageerror', onError);
+        page.on('response', onResponse);
+        page.on('requestfailed', onFailure);
+        page.on('websocket', onSocket);
+        const response = await page.goto(url);
+        const title = await page.title();
+        console.log(id, 'root_http=' + response.status(), 'expected_title=' + (title === 'iBreastSubtypeR'));
+        try {
+            if (!response.ok()) throw Error('App document failed');
+            await page.getByRole('heading', {name: 'iBreastSubtypeR', exact: true}).waitFor();
+            await page.waitForFunction(() => window.Shiny?.shinyapp?.isConnected());
+            await page.locator('#load_example_step1').waitFor();
+            await page.waitForFunction(() => !!window.Shiny.shinyapp.$inputValues.BSmethod);
+        } catch (error) {
+            console.error('Fresh session diagnostics', JSON.stringify({
+                startupErrors, startupFailures, sockets,
+                state: await page.evaluate(() => ({
+                    title: document.title, shiny: typeof window.Shiny,
+                    connected: window.Shiny?.shinyapp?.isConnected?.() ?? false,
+                    selected: document.querySelector('#BSmethod')?.value,
+                    chip: document.querySelector('#auto_chip')?.textContent?.trim().slice(0, 160),
+                    disconnected: !!document.querySelector('#shiny-disconnected-overlay'),
+                    inputs: Object.keys(window.Shiny?.shinyapp?.$inputValues || {}).length,
+                    scriptPaths: [...document.scripts].filter(s => s.src).map(s => new URL(s.src).pathname)
+                }))
+            }));
+            throw error;
+        } finally {
+            page.off('pageerror', onError);
+            page.off('response', onResponse);
+            page.off('requestfailed', onFailure);
+            page.off('websocket', onSocket);
+        }
         console.log(id, 'navigation_to_connected_ms=' + (Date.now() - navigationStart));
         await page.getByRole('heading', {name: 'iBreastSubtypeR', exact: true}).waitFor();
         await page.waitForFunction(() => {

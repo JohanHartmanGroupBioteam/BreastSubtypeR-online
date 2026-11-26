@@ -53,7 +53,12 @@ done
 browser_status=0
 timeout --kill-after=10s 15m node validation/browser.cjs | tee "$result/browser.txt" || browser_status=$?
 python3 validation/cgroups.py "$container" "$result/after.json"
-if [[ $browser_status -ne 0 ]]; then exit "$browser_status"; fi
+if [[ $browser_status -ne 0 ]]; then
+    # Retain only error classes and initialization diagnostics, never sample data or downloads.
+    docker logs "$container" 2>&1 | grep -Ei 'error|warning|exited|permission denied' | tail -12 || true
+    docker exec "$container" sh -c 'find /var/log/shiny-server -type f -name "*.log" -exec grep -Eh "^(Error|Warning: Error|Execution halted|.*Permission denied)" {} + | tail -12' || true
+    exit "$browser_status"
+fi
 docker rm -f "$container" >/dev/null
 container=
 # Offline, separate cgroup for the direct API. Sample records and TSV bodies stay in scratch.
