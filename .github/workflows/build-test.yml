@@ -43,6 +43,17 @@ jobs:
           PKG_B: ${{ secrets.TASK03B_PKG_B }}
           DEP: ${{ secrets.TASK03B_DEP }}
         run: python3 validation/linux-pilot/stage.py
+      - name: Verify pinned shell fixture before rebuilding
+        run: |
+          set -euo pipefail
+          base=rocker/shiny@sha256:e1d27def9a616b1af71997f9e7fde05591328042ad10eebf118b460ffafe9a5b
+          docker pull --platform linux/amd64 "$base" >/dev/null
+          docker run --rm --label "bsr03.job=$GITHUB_RUN_ID" --user 999 --network none \
+            --cpus=2 --memory=4000000000 --memory-swap=4000000000 --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=128m,nr_inodes=8192,mode=1777 \
+            -v "$PRIVATE/deployment/hosted/start.sh:/opt/bsr/hosted/start.sh:ro" \
+            -v "$PRIVATE/deployment/validation/supervisor-stubs.sh:/check:ro" \
+            --entrypoint bash "$base" /check
       - name: Build and identify corrected local image
         id: build
         run: bash validation/linux-pilot/build.sh
