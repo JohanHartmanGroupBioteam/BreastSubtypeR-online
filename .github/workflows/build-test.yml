@@ -1,47 +1,49 @@
-name: Build and test BreastSubtypeR Online
+name: Validate unpublished integration candidate
 on:
   workflow_dispatch:
     inputs:
       phase:
-        description: Synthetic test phases
+        description: Candidate validation phases
         type: choice
-        options: [full, workloads]
+        options: [full, focus, workloads]
         default: full
 permissions:
   contents: read
 jobs:
-  verify:
-    if: github.event.repository.private == false
+  validate:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/validation/integrated-ba1e04e'
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 180
+    env:
+      BSR_PRIVATE: /dev/shm/bsr-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Record the standard Ubuntu runner
+      - name: Verify standard hosted Linux
         env:
           HOST_KIND: ${{ runner.environment }}
         run: |
           test "$HOST_KIND" = github-hosted
           test "$(uname -m)" = x86_64
           . /etc/os-release
-          echo "$PRETTY_NAME; kernel=$(uname -r); runner_image=$ImageOS/$ImageVersion"
-          echo "visible_cpus=$(nproc)"; grep MemTotal /proc/meminfo
-      - name: Build the locked AMD64 image
-        run: |
-          docker buildx build --platform linux/amd64 --load \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            -t breastsubtyper-online:prototype .
-      - name: Test the running image under the target limits
-        run: bash validation/verify.sh breastsubtyper-online:prototype "$RUNNER_TEMP/bsr-results"
-      - name: Record aggregate measurements
-        if: always()
-        run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Measure two targeted synthetic uploads
-        if: success() && github.ref == 'refs/heads/benchmark/linux-upload-5350'
+          echo "$PRETTY_NAME $ImageOS/$ImageVersion $(uname -r)"
+      - name: Verify frozen input in private scratch
         env:
-          BENCH_PHASE: ${{ inputs.phase }}
-        run: |
-          git diff --exit-code dadd78bc7d2ca4fd2753252849956c35354dbddf HEAD -- Dockerfile .dockerignore app.R shiny-server.conf deps/
-          timeout --kill-after=10s 150m python3 -u validation/synthetic/run.py breastsubtyper-online:prototype
+          CANDIDATE_INPUT: ${{ secrets.BSR_T02B_BA1E04E_BUNDLE }}
+          OBSERVER_INPUT: ${{ secrets.BSR_T02B_BA1E04E_DRIVERS }}
+          OBSERVER_SHA: 83b211c207ab8826630ad5a4528911965da49fa2ee0415a99bc981da7d7ba5c5
+        run: bash validation/integrated/ci.sh stage
+      - name: Build candidate and verify dependency inventory
+        run: bash validation/integrated/ci.sh build
+      - name: Install external browser observer
+        run: bash validation/integrated/ci.sh tools
+      - name: Compare representative synthetic workflows
+        if: inputs.phase != 'focus'
+        run: bash validation/integrated/ci.sh workloads
+      - name: Verify candidate browser, parity and concurrent sessions
+        if: inputs.phase != 'workloads'
+        run: bash validation/integrated/ci.sh focus
+      - name: Remove and verify ephemeral candidate material
+        if: always()
+        run: bash validation/integrated/ci.sh cleanup

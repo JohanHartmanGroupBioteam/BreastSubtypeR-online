@@ -158,6 +158,7 @@ def session(mode,regime,mib):
                     b=min(data,key=lambda d:abs(d["ms"]-end))
                     window=[d for d in data if start<=d["ms"]<=end]
                     measure(session=name,stage_resources=r["stage"],cpu_us=b["cpu"]-a["cpu"],
+                        cumulative_peak_at_sample=b["peak"],
                         sampled_temp=max([a["temp"],b["temp"]]+[d["temp"] for d in window]),
                         sampled_ram=max([a["ram"],b["ram"]]+[d["ram"] for d in window]))
         finally:
@@ -173,7 +174,8 @@ def main():
         session("timing",regime,mib)
         session("scientific",regime,mib)
         out=offline(["Rscript","--vanilla","/compare.R",regime],
-            mount(root,"/work")+mount(here/"compare.R","/compare.R"),label="parity-"+regime)
+            mount(root,"/work")+mount(here/"compare.R","/compare.R")+
+            mount(here.parent/"integrated"/"synthetic-ror.R","/candidate-ror.R"),label="parity-"+regime)
         for line in out.splitlines():
             if line.startswith("COMPARE "):print(line,flush=True)
 if __name__=="__main__":

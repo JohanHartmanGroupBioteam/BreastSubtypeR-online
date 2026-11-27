@@ -71,3 +71,5 @@ for (mode in c("scientific","timing")) for (key in names(expected)) {
     } else cat("COMPARE",mode,regime,key,"PASS",nrow(x),ncol(x),fields,"\n")
 }
 cat("COMPARE verified complete incoming matrix and metadata, effective arguments and clinical scoring",regime,"\n")
+source("/candidate-ror.R")
+check_ror(se,regime,"ssp.pam50")

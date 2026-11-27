@@ -58,14 +58,16 @@ async function upload(page, id, file, expected) {
     let status;
     try {
         await stage("upload-" + id, async () => {
-            await page.locator("#" + id).setInputFiles(file);
+            const field = page.locator("#upload_" + id + " input[type=file]");
+            const inputId = await field.getAttribute("id");
+            await field.setInputFiles(file);
             const result = await page.waitForFunction(i => {
                 const bar = document.querySelector("#" + i + "_progress .progress-bar");
                 if (bar?.classList.contains("progress-bar-danger")) return bar.innerText.trim() || "Upload rejected";
                 if (bar?.innerText.trim() === "Upload complete" && !document.getElementById(i).files.length)
                     return "Upload complete";
                 return false;
-            }, id);
+            }, inputId);
             status = await result.jsonValue();
         });
     } finally {
@@ -105,41 +107,42 @@ async function boundary(browser) {
         fs.unlinkSync(f);
     }
 }
-async function compute(page, method, code) {
+async function compute(page, method, code, prefix = code) {
     await control(page, "BSmethod", method);
     await control(page, "k_subtypes", "5", true);
     if (code === "pam") {
         await page.locator("#hasClinical").check();
         await page.waitForFunction(() => {
             const v = Shiny.shinyapp.$inputValues;
-            return v.hasClinical === true && v.calibration === "Internal" && v.internal === "medianCtr";
+            const selection = suffix => document.querySelector('#pam50_calibration select[id$="-' + suffix + '"]')?.value;
+            return v.hasClinical === true && selection("calibration") === "Internal" && selection("internal") === "medianCtr";
         });
     }
     await page.waitForFunction(() => !document.querySelector("#download"));
     const runStart = performance.now();
-    await stage(code + "-classify-to-export", async () => {
+    await stage(prefix + "-classify-to-export", async () => {
         await button(page, "run");
         const e = await page.locator("#analysis_error").innerText();
         if (e.trim()) throw Error("Package analysis error: " + e.slice(0,160));
         await page.locator("#download").waitFor();
     });
-    await stage(code + "-plots-ready", () => page.waitForFunction(ids => ids.every(id => {
+    await stage(prefix + "-plots-ready", () => page.waitForFunction(ids => ids.every(id => {
         const img = document.querySelector("#" + id + " img");
         return img?.complete && img.naturalWidth > 0;
     }), code === "auto" ? ["multi_plot"] : ["pie1","heat2"]));
-    record({metric: code + "-click-through-decoded-plots", ms: Math.round(performance.now() - runStart)});
+    record({metric: prefix + "-click-through-decoded-plots", ms: Math.round(performance.now() - runStart)});
     const kinds = code === "pam" ? ["calls","full"] : ["calls"];
-    if ((await page.locator('#export_kind input[value="full"]').count() > 0) !== (code === "pam"))
+    if ((await page.locator('#export_kind input[value="full"]').count() > 0) !== (code !== "auto"))
         throw Error("Unexpected full export availability " + code);
     for (const kind of kinds) {
-        await stage(code + "-" + kind + "-download", async () => {
+        await stage(prefix + "-" + kind + "-download", async () => {
             await control(page, "export_kind", kind, true);
             await page.waitForFunction(() => document.querySelector("#download")?.getAttribute("href")?.includes("download"));
             const next = page.waitForEvent("download");
             await page.locator("#download").click();
             const download = await next;
             if (!download.suggestedFilename().endsWith("-5class-" + kind + ".txt")) throw Error("Unexpected export filename");
-            await download.saveAs(path.join(work,"exports",[mode,regime,code,kind].join("-") + ".tsv"));
+            await download.saveAs(path.join(work,"exports",[mode,regime,prefix,kind].join("-") + ".tsv"));
         });
     }
 }
@@ -170,6 +173,22 @@ async function main() {
             for (const [method,code] of [["PAM50","pam"],["sspbc","ssp"],["AUTO Mode","auto"]])
                 await compute(page,method,code);
         });
+        if (mode === "timing") {
+            await compute(page, "sspbc", "ssp", "additional-ssp");
+            for (const phase of ["first","cached"]) {
+                if (phase === "cached") await button(page,'export_kind input[value="calls"]');
+                await stage("ssp-ror-" + phase, async () => {
+                    await button(page,'export_kind input[value="full"]');
+                    await page.locator("#download").waitFor();
+                    const next = page.waitForEvent("download");
+                    await page.locator("#download").click();
+                    const download = await next;
+                    if (!download.suggestedFilename().endsWith("-5class-full.txt"))
+                        throw Error("Unexpected SSP.ROR export");
+                    await download.saveAs(path.join(work,"exports",regime+"-ror-"+phase+".tsv"));
+                });
+            }
+        }
         await page.context().close();
     } finally { await browser.close(); }
 }

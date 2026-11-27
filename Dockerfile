@@ -1,10 +1,11 @@
 FROM rocker/shiny@sha256:e1d27def9a616b1af71997f9e7fde05591328042ad10eebf118b460ffafe9a5b
 
-LABEL org.opencontainers.image.title="BreastSubtypeR Online" \
+LABEL org.opencontainers.image.title="BreastSubtypeR Online (unpublished integration candidate)" \
       org.opencontainers.image.version="1.7.0" \
       org.opencontainers.image.base.name="docker.io/rocker/shiny:4.6.2" \
       org.opencontainers.image.base.digest="sha256:e1d27def9a616b1af71997f9e7fde05591328042ad10eebf118b460ffafe9a5b" \
-      org.breastsubtyper.package.revision="a7714c817485edf72cb2ff61879f257dfcdffd67"
+      org.breastsubtyper.package.revision="ba1e04e9381c62e7b1b6c9f76c132f6f7288647b" \
+      org.breastsubtyper.package.tree="c6a1f4102a5719d7901cf078a88b2b6fbc564582"
 
 USER 0
 ENV R_LIBS=/opt/bsr/library
@@ -26,7 +27,8 @@ RUN set -eu; test "$(dpkg --print-architecture)" = amd64; \
 COPY deps/sources.tsv deps/package.tsv deps/assets.sha256 deps/install.sh deps/verify.R /opt/bsr/spec/
 RUN test "$(dpkg-query -W -f='${Version}' shiny-server)" = 1.5.25.1051 && \
     printf '\nR_LIBS=/opt/bsr/library\n' >> "$R_HOME/etc/Renviron.site"
-RUN bash /opt/bsr/spec/install.sh
+RUN --mount=type=secret,id=candidate_delta,required=true \
+    --mount=type=tmpfs,target=/candidate bash /opt/bsr/spec/install.sh
 COPY app.R /srv/breastsubtyper/app.R
 COPY shiny-server.conf /etc/shiny-server/shiny-server.conf
 RUN set -eu; test -x /usr/bin/shiny-server; \

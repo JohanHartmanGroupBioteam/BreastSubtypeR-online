@@ -1,0 +1,35 @@
+        await choose(page.locator("#BSmethod"), "sspbc")
+        await rerun()
+        await expect(calls).to_be_checked()
+        def counts():
+            entries=(args.evidence.parent/"counters"/"counters").read_text().splitlines()
+            return (sum(s.strip()=="MAP 0 0 1" for s in entries),
+                    sum(s.strip()=="SSP ssp.ror" for s in entries))
+        async def check_current(step):
+            before=counts()
+            await act(full)
+            await expect(download).to_be_visible()
+            async with page.expect_download() as item:
+                await download.click()
+            target=args.evidence / (step+".tsv")
+            await (await item.value).save_as(target)
+            expected=args.evidence.parent/"browser"/"exports"/"OSLO2EMIT0"/"results-sspbc-5class-full.txt"
+            def body(p):return [l for l in p.read_text().splitlines() if not l.startswith("#")]
+            assert body(target)==body(expected)
+            return before,counts()
+        first,last=await check_current("ssp-before-retired-upload")
+        assert last==(first[0]+1,first[1]+1),(first,last)
+        async with page.expect_request_finished(lambda req: "/upload/" in req.url) as completed:
+            release.set()
+            await asyncio.wait_for(finished.wait(),30)
+        response=await (await completed.value).response()
+        assert response and response.status==200
+        # A subsequent Shiny round trip drains any late input notification.
+        await act(calls)
+        old,new=await check_current("ssp-after-retired-upload")
+        assert old==last and new==last,(old,new,last)
+        record(cross_feature="retired PAM50 upload after replacement SSP.ROR cache",
+               http=response.status,first_map=1,first_ror=1,extra_map=0,extra_ror=0,
+               comparison="current dataset full export unchanged")
+        await ctx.close()
+        await browser.close()

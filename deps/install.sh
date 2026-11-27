@@ -24,9 +24,16 @@ while IFS=$'\t' read -r package version url digest; do
 done < <(tail -n +2 "$spec/sources.tsv")
 
 IFS=$'\t' read -r package version revision digest < <(tail -n +2 "$spec/package.tsv")
-fetch "https://codeload.github.com/JohanHartmanGroupBioteam/BreastSubtypeR/tar.gz/$revision" "$digest" package.tar.gz
+cd /candidate
+printf '%s  %s\n' "$digest" /run/secrets/candidate_delta | sha256sum --check --status
+fetch 'https://codeload.github.com/JohanHartmanGroupBioteam/BreastSubtypeR/tar.gz/a7714c817485edf72cb2ff61879f257dfcdffd67' \
+    fad1e9e72849303b1e72fd3dc0794433e3e49eb5003873e510c67fab0efba422 public-base.tgz
 mkdir source
-tar -xzf package.tar.gz --strip-components=1 -C source
+tar -xzf public-base.tgz --strip-components=1 -C source
+tar -xf /run/secrets/candidate_delta
+cp -a files/. source/
+(cd source && sha256sum --quiet -c ../hashes && test "$(find . -type f | wc -l)" -eq 198 && \
+    find . -type f -perm /111 | LC_ALL=C sort | diff - ../executables)
 Rscript --vanilla -e 'd <- read.dcf("source/DESCRIPTION"); stopifnot(d[1,"Package"] == "BreastSubtypeR", d[1,"Version"] == commandArgs(TRUE)[1])' "$version"
 R CMD INSTALL --no-multiarch -l "$R_LIBS" source
 (cd "$R_LIBS/$package" && sha256sum -c "$spec/assets.sha256")
