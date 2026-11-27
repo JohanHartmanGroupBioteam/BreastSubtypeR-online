@@ -1,6 +1,12 @@
 name: Build and test BreastSubtypeR Online
 on:
   workflow_dispatch:
+    inputs:
+      phase:
+        description: Synthetic test phases
+        type: choice
+        options: [full, workloads]
+        default: full
 permissions:
   contents: read
 jobs:
@@ -34,6 +40,8 @@ jobs:
         run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Measure two targeted synthetic uploads
         if: success() && github.ref == 'refs/heads/benchmark/linux-upload-5350'
+        env:
+          BENCH_PHASE: ${{ inputs.phase }}
         run: |
           git diff --exit-code dadd78bc7d2ca4fd2753252849956c35354dbddf HEAD -- Dockerfile .dockerignore app.R shiny-server.conf deps/
           timeout --kill-after=10s 150m python3 -u validation/synthetic/run.py breastsubtyper-online:prototype

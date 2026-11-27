@@ -26,6 +26,14 @@ async function newPage(browser) {
         return /^https?:$/.test(u.protocol) && u.origin !== new URL(url).origin ? r.abort() : r.continue();
     });
     const page = await context.newPage();
+    if (mode === "scientific") await page.addInitScript(() => {
+        window.benchPayloads = [];
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function(body) {
+            if (body instanceof Blob) window.benchPayloads.push(body.size);
+            return send.call(this,body);
+        };
+    });
     page.setDefaultTimeout(120000);
     await stage("browser-ready", async () => {
         const response = await page.goto(url);
@@ -71,7 +79,8 @@ async function upload(page, id, file, expected) {
             content_length: await req.headerValue("content-length")});
     }
     const accepted = status === "Upload complete";
-    record({upload: id, bytes: size, limit, accepted, status, posts});
+    const payloads = mode === "scientific" ? await page.evaluate(() => window.benchPayloads.splice(0)) : undefined;
+    record({upload: id, bytes: size, limit, accepted, status, posts, xhr_blob_bytes: payloads});
     if (accepted !== expected || (accepted && !(posts.length === 1 && posts[0].http >= 200 && posts[0].http < 300)))
         throw Error("Unexpected upload outcome for " + id + " (" + status + ")");
 }

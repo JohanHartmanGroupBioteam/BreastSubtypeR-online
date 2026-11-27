@@ -66,7 +66,7 @@ def wrapper(mode,regime,mib):
         directory.mkdir(mode=0o777)
         directory.chmod(0o777)
         mounts+=mount(directory,"/measure",True)+mount(here/"trace.R","/bench/trace.R")
-        prefix+='source("/bench/trace.R")\n'
+        prefix+=f'options(bsr.bench.regime = "{regime}")\nsource("/bench/trace.R")\n'
     if prefix:
         f=root/(f"wrapper-{mode}-{regime}-{mib}.R")
         f.write_text(prefix+(here.parents[1]/"app.R").read_text())
@@ -83,7 +83,7 @@ def session(mode,regime,mib):
     mounts=wrapper(mode,regime,mib)
     if mode=="boundary":option(mib,mounts)
     args=["docker","run","-d","--name",name,"--pull=never",*limits,"-p","127.0.0.1:3838:3838",
-          "-e","BENCH_REGIME="+regime,*mounts,image]
+          *mounts,image]
     cid=capture(args)
     sampler=None
     stop=root/(name+".stop")
@@ -116,6 +116,9 @@ def session(mode,regime,mib):
                 records.append(json.loads(line[8:]))
                 print(line,flush=True)
         if result.returncode:
+            probe=root/("trace-"+regime)/"trace.tsv"
+            if mode=="scientific" and probe.exists():
+                measure(session=name,partial_trace=probe.read_text().splitlines())
             raise RuntimeError("Browser failed in "+name)
         cmd="find /var/log/shiny-server -name '*.log' -type f -exec grep -hE 'Mapping\\(\\) -> RawCounts = (TRUE|FALSE)$' {} +"
         flags=capture(["docker","exec",name,"sh","-c",cmd+"; true"]).splitlines()
@@ -162,9 +165,10 @@ def session(mode,regime,mib):
 def main():
     measure(local_image=capture(["docker","image","inspect","-f","{{.Id}} {{.Size}}",image]))
     fixtures()
-    session("admission","norm",5)
-    session("boundary","norm",5)
-    session("boundary","norm",10)
+    if os.environ.get("BENCH_PHASE","full")=="full":
+        session("admission","norm",5)
+        session("boundary","norm",5)
+        session("boundary","norm",10)
     for regime,mib in [("raw",5),("norm",10)]:
         session("timing",regime,mib)
         session("scientific",regime,mib)
