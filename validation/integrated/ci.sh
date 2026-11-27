@@ -9,12 +9,15 @@ case "${1:?}" in
 stage)
     mkdir -m 700 "$private" "$private/obs"
     printf '%s' "$CANDIDATE_INPUT" | base64 --decode > "$private/candidate.bundle"
-    printf '%s' "$OBSERVER_INPUT" | base64 --decode > "$private/obs.tgz"
+    if [[ "${CANDIDATE_PHASE:-full}" != sessions ]]; then
+        printf '%s' "$OBSERVER_INPUT" | base64 --decode > "$private/obs.tgz"
+        echo "${OBSERVER_SHA:?}  $private/obs.tgz" | sha256sum --check --status
+        tar -xzf "$private/obs.tgz" -C "$private/obs"
+        rm -- "$private/obs.tgz"
+    fi
     unset CANDIDATE_INPUT OBSERVER_INPUT
-    echo "${OBSERVER_SHA:?}  $private/obs.tgz" | sha256sum --check --status
     TMPDIR="$private" python3 -B validation/integrated/source.py "$private/candidate.bundle" "$private/input" > "$private/source.log" 2>&1
-    tar -xzf "$private/obs.tgz" -C "$private/obs"
-    rm -- "$private/candidate.bundle" "$private/obs.tgz"
+    rm -- "$private/candidate.bundle"
     echo "PASS verified candidate commit, tree and transferred inputs"
     ;;
 build)

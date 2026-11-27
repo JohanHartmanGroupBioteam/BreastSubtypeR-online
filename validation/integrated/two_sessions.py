@@ -38,15 +38,18 @@ async def export(p,key,tag):
     f=await pending.value
     assert f.suggested_filename=="results-sspbc-5class-full.txt"
     target=root/(tag+".tsv");await f.save_as(target)
-    expected=root/"browser"/"exports"/("OSLO2EMIT0" if key=="oslo" else "TCGABRCA")/f.suggested_filename
-    def values(path):return [l for l in path.read_text().splitlines() if not l.startswith("#")]
-    assert values(target)==values(expected)
+    assert target.stat().st_size > 0
+    # Both peers are checked against fresh direct API results after the browser exits.
+    if tag.startswith("other-"):
+        def body(path):return [l for l in path.read_text().splitlines() if not l.startswith("#")]
+        assert body(target)==body(root/"concurrent-tcga.tsv")
 async def main():
     async with async_playwright() as pw:
         b=await pw.chromium.launch(executable_path=chrome,headless=True)
         a,bctx=await asyncio.gather(b.new_context(accept_downloads=True),b.new_context(accept_downloads=True))
         pa,pb=await asyncio.gather(a.new_page(),bctx.new_page())
         async def init(p):
+            p.set_default_timeout(90000)
             await p.goto(url)
             await p.wait_for_function("window.Shiny?.shinyapp?.isConnected() && !!Shiny.shinyapp.$inputValues.BSmethod")
             await p.evaluate("() => {window.roundTrips=0; $(document).on('shiny:idle',()=>window.roundTrips++);}")

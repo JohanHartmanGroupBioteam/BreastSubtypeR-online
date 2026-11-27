@@ -5,7 +5,7 @@ on:
       phase:
         description: Candidate validation phases
         type: choice
-        options: [full, focus, workloads]
+        options: [full, focus, workloads, sessions]
         default: full
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      CANDIDATE_PHASE: ${{ inputs.phase }}
       BSR_PRIVATE: /dev/shm/bsr-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -40,7 +41,7 @@ jobs:
         id: tools
         run: bash validation/integrated/ci.sh tools
       - name: Compare representative synthetic workflows
-        if: inputs.phase != 'focus'
+        if: inputs.phase == 'full' || inputs.phase == 'workloads'
         run: bash validation/integrated/ci.sh workloads
       - name: Verify candidate browser, parity and concurrent sessions
         if: '!cancelled() && steps.tools.outcome == ''success'' && inputs.phase != ''workloads'''

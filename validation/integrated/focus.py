@@ -30,7 +30,7 @@ def call(cmd,label,timeout=900):
         # Diagnostics are structural only. Raw observer output stays private.
         lines=(p.stderr+"\n"+p.stdout).splitlines()
         classes=[l.split(":",1)[0].strip() for l in lines if l.startswith(("AssertionError","TimeoutError","Error","RuntimeError","PermissionError","FileNotFoundError","playwright."))]
-        frames=[(Path(file).name,number) for file,number in re.findall(r'File "([^"]+)", line (\d+)',p.stderr) if Path(file).name in ("browser.py","calibration-browser.py","concurrent.py")]
+        frames=[(Path(file).name,number) for file,number in re.findall(r'File "([^"]+)", line (\d+)',p.stderr) if Path(file).name in ("browser.py","calibration-browser.py","two_sessions.py")]
         landmarks={}
         for fn in results.glob("*/browser-results.json"):
             rows=json.loads(fn.read_text())
@@ -78,7 +78,7 @@ def stats(data,start,end):
     a=min(data,key=lambda r:abs(r["ms"]-start));b=min(data,key=lambda r:abs(r["ms"]-end))
     return dict(cpu_us=b["cpu"]-a["cpu"],sampled_ram=max(x["ram"] for x in [a,b,*subset]),
                 sampled_tmp=max(x["temp"] for x in [a,b,*subset]),peak=b["peak"])
-def main():
+def focused():
     name,leaf=start("launcher",command=["Rscript","--vanilla","-e",
         'options(shiny.host="0.0.0.0",shiny.port=3838L,shiny.launch.browser=FALSE,sass.cache=file.path(tempdir(),"sass")); BreastSubtypeR::iBreastSubtypeR()'])
     cmd='''from playwright.sync_api import sync_playwright
@@ -115,6 +115,8 @@ with sync_playwright() as p:
     assert "MAP 1 0 0" in observed and "MAP 0 0 0" in observed and "MAP 1 0 1" in observed and "MAP 0 0 1" in observed
     emit(actual_API_counts={k:observed.count(k) for k in sorted(set(observed))})
     remove(target)
+
+def simultaneous():
     # Fresh, uninstrumented container; both users share the same server cgroup.
     target,leaf=start("concurrent")
     pid=call(["docker","inspect","-f","{{.State.Pid}}",target],"pid")
@@ -122,7 +124,7 @@ with sync_playwright() as p:
     with samples.open("w") as out:
         sampler=sp.Popen(["sudo","-n","python3",str(here.parent/"synthetic/observe.py"),leaf,f"/proc/{pid}/root/tmp",str(stop)],stdout=out)
     try:
-        events=driver(here/"concurrent.py",[url,results,chrome],"concurrent-independence")
+        events=driver(here/"two_sessions.py",[url,results,chrome],"concurrent-independence")
     finally:
         stop.touch()
         assert sampler.wait(timeout=15)==0
@@ -132,9 +134,18 @@ with sync_playwright() as p:
     for l in events.splitlines():
         if l.startswith("FOCUS "):
             e=json.loads(l[6:]);emit(**e,**stats(data,e["start_ms"],e["start_ms"]+e["ms"]))
+    remove(target)
+    comparison=call(["docker","run","--rm","--pull=never","--network=none","--name","bsr-candidate-session-parity",*limits,
+        "--user",f"{os.getuid()}:{os.getgid()}","-e","HOME=/tmp",
+        *mount(case,"/review"),*mount(here,"/spec"),image,"Rscript","--vanilla","/spec/session-parity.R"],"two-session-direct")
+    outcomes=[l.split() for l in comparison.splitlines() if l.startswith("COMPARE candidate")]
+    assert len(outcomes)==4 and all(row[4:6]==["SSP.ROR","PASS"] for row in outcomes)
+    for row in outcomes:emit(session_export=row[3],direct="PASS",rows=int(row[6]),columns=int(row[7]))
     emit(check="two simultaneous independent contexts and retained peer result after replacement and close",status="PASS")
 if __name__=="__main__":
-    try:main()
+    try:
+        if os.getenv("CANDIDATE_PHASE")!="sessions":focused()
+        simultaneous()
     finally:
         for n in list(active):remove(n)
         shutil.rmtree(case)

@@ -1,5 +1,5 @@
 # Direct comparison for additional SSP.ROR outputs in the timed candidate session.
-check_ror <- function(mapped_input, regime, ssp_model) {
+check_ror <- function(mapped_input, regime, ssp_model, exports=NULL) {
     remap <- BreastSubtypeR::Mapping(mapped_input, RawCounts=regime=="raw", impute=FALSE,
                                      include_ssp_ror=TRUE, verbose=FALSE)
     subtype <- BreastSubtypeR::BS_sspbc(remap$se_SSP,ssp_model)
@@ -17,8 +17,12 @@ check_ror <- function(mapped_input, regime, ssp_model) {
         out[[paste0("SSP_ROR_Prob_",bin)]] <- ror$all.probs[["21"]][,bin]
     out$SSP_ROR_Rules_Evaluable <- colSums(!is.na(ror$rules.matrix))
     out$SSP_ROR_Rules_Total <- nrow(ror$rules.matrix)
-    for (phase in c("first","cached")) {
-        actual <- read.delim(file.path("/work/exports",paste0(regime,"-ror-",phase,".tsv")),
+    if (is.null(exports)) {
+        phases <- c("first","cached")
+        exports <- setNames(file.path("/work/exports",paste0(regime,"-ror-",phases,".tsv")),phases)
+    }
+    for (phase in names(exports)) {
+        actual <- read.delim(exports[[phase]],
                              comment.char="#",check.names=FALSE,colClasses="character")
         stopifnot(identical(names(out),names(actual)),identical(dim(out),dim(actual)))
         for (key in names(out)) {
