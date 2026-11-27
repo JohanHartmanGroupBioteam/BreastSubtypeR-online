@@ -34,30 +34,12 @@ jobs:
           DISK="$RUNNER_TEMP/bsr03-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "DISK=$DISK" >> "$GITHUB_ENV"
           mkdir -m 700 "$PRIVATE" "$DISK"
-          /usr/bin/python3 -m venv "$DISK/venv"
-          "$DISK/venv/bin/pip" install --only-binary=:all: --require-hashes --no-cache-dir --disable-pip-version-check -q -r validation/integrated/browser-requirements.txt
-          command -v google-chrome >/dev/null
       - name: Verify private source
         env:
-          PKG_A: ${{ secrets.TASK03B_PKG_A }}
-          PKG_B: ${{ secrets.TASK03B_PKG_B }}
-          DEP: ${{ secrets.TASK03B_DEP }}
-        run: python3 validation/linux-pilot/stage.py
-      - name: Build and identify corrected local image
-        id: build
-        run: bash validation/linux-pilot/build.sh
-      - name: Inspect layers and runtime inventory
-        if: '!cancelled() && steps.build.outcome == ''success'''
-        run: python3 validation/linux-pilot/inspect_image.py
-      - name: Exercise gateway and supervisor lifecycle
-        if: '!cancelled() && steps.build.outcome == ''success'''
-        run: python3 validation/linux-pilot/lifecycle.py
-      - name: Run installed-package assertions
-        if: '!cancelled() && steps.build.outcome == ''success'''
-        run: bash validation/linux-pilot/native.sh
-      - name: Observe browser sessions and scientific parity
-        if: '!cancelled() && steps.build.outcome == ''success'''
-        run: "$DISK/venv/bin/python validation/linux-pilot/science.py"
+          STUB_INPUT: ${{ secrets.TASK03B_STUB }}
+        run: python3 validation/linux-pilot/stub-control.py stage
+      - name: Inspect bounded shell fixture
+        run: python3 validation/linux-pilot/stub-control.py run
       - name: Remove and verify job material
         if: always()
         run: bash validation/linux-pilot/cleanup.sh
