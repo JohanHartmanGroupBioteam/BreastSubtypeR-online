@@ -8,7 +8,7 @@ import subprocess as sp
 root = Path(os.environ["PRIVATE"])
 package = "b8a449c77100af9253da13927555454378832f32"
 deployment = "c3e081c92159286cfbf9437e472799a183256bc2"
-corrected = "b3bf648f375cdd2f378b443620c12044d3abbe7e"
+corrected = "4a441da0e31ede14472caec602e41f729e8803b1"
 payloads = [os.environ.pop("PKG_A") + os.environ.pop("PKG_B"), os.environ.pop("DEP")]
 env = {k: os.environ[k] for k in ("HOME","PATH","LANG") if k in os.environ}
 env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
@@ -20,7 +20,7 @@ def command(*args):
 for name, remote, base, sha, tree, encoded in zip(
     ("package","deployment"),("BreastSubtypeR","BreastSubtypeR-online"),
     ("a7714c817485edf72cb2ff61879f257dfcdffd67","2ba8006b61a667aa0adfac5d3c3cf10bc7b07399"),
-    (package,corrected),("084e3d65aea6a732a052ffaa9a06bc27ae610e3e","c3a30866953b0df64dea98ebd73accd460bf4978"),payloads):
+    (package,corrected),("084e3d65aea6a732a052ffaa9a06bc27ae610e3e","626f2fdde9e5e2f4b072a2276497193695cbb7f1"),payloads):
     repo = root / name
     command("git","init","-q",repo)
     def git(*args): return command("git","-C",repo,*args)
@@ -38,11 +38,11 @@ for name, remote, base, sha, tree, encoded in zip(
     finally:
         transfer.unlink()
     if name=="deployment":
-        assert git("rev-parse","HEAD^","HEAD~2","HEAD~2^{tree}").splitlines()==["d30fd931c5d41b12261e1eba8ba02cdae31bc9f7",deployment,"12c2884beab7125f3696cc7133b4b870a28e0104"]
+        assert git("rev-parse","HEAD^","HEAD~2","HEAD~3","HEAD~3^{tree}").splitlines()==["b3bf648f375cdd2f378b443620c12044d3abbe7e","d30fd931c5d41b12261e1eba8ba02cdae31bc9f7",deployment,"12c2884beab7125f3696cc7133b4b870a28e0104"]
         archive=root/"deployment.tar"
         git("-c","core.autocrlf=false","-c","tar.umask=0022","archive","--format=tar","--prefix=deployment/","--output",str(archive),sha)
         try:
-            with archive.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()=="1fd699f35f2398456a59698757682a54f64114f1140c2f4d7441dfd21a0745ae"
+            with archive.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()=="e75609e45729a002239399816146bf79be45c7cbf8a6dd7904a710ff02301aaa"
         finally:archive.unlink()
     else:
         assert git("rev-parse","HEAD^","HEAD^^{tree}").splitlines()==["797dc766b766f50b78ac6d229303bcaf193998f0","9f7be5ea7a0b95099b1782d5ef8607ace98e7f55"]

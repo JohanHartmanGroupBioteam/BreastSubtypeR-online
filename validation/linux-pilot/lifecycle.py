@@ -124,10 +124,17 @@ def entrypoints():
     docker("run","--rm","--label",label,"--network=none",*limits,tag,"Rscript","--vanilla","-e",src)
     conf=docker("run","--rm","--label",label,"--network=none","-e","BSR_HOSTED_PROFILE=example-only","-e","BSR_MAX_ITERATIONS=50",tag,ok=False)
     assert conf.returncode==64
-    docker("run","--rm","--label",label,"--network=none",*limits,*mount(dep/"validation/supervisor-stubs.sh","/check"),tag,"bash","/check")
-    docker("run","--rm","--label",label,"--network=none",*limits,*mount(harness/"native-route.sh","/route"),tag,"bash","/route")
-    record(check="entrypoint_guards",vanilla=True,site_empty=True,invalid_uid=64,lower_ceiling=64,stub_worker_exit=23,stub_gateway_exit=17)
-test("guarded_image_and_pinned_shell",entrypoints)
+    record(check="entrypoint_guards",vanilla=True,site_empty=True,invalid_uid=64,lower_ceiling=64)
+test("guarded_image",entrypoints)
+def fixture(path):
+    a=docker("run","--rm","--label",label,"--network=none",*limits,*scratch,"--read-only",*mount(path,"/check"),"bsr03:deployment","bash","/check",ok=False)
+    lines=a.stdout.decode(errors="replace").splitlines()
+    for x in lines:
+        if re.fullmatch(r"PASS (worker|gateway) startup [0-9]+|PASS application-object refusal HTTP 500|PASS timely application-object refusal|FAIL intended stub was not invoked|FAIL (worker|gateway) stub expected [0-9]+ observed [0-9]+",x):
+            record(check="fixture_observation",result=x)
+    assert a.returncode==0
+test("pinned_shell_stubs",lambda:fixture(dep/"validation/supervisor-stubs.sh"))
+test("native_app_object_refusal",lambda:fixture(harness/"native-route.sh"))
 def startup_health():
     start(name)
     until=time.monotonic()+45;early=set()
