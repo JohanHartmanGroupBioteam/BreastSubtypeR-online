@@ -7,17 +7,23 @@ def test(key,fn):
     try:
         fn();record(check=key,status="PASS")
     except Exception as e:
-        failures.append(key);record(check=key,status="FAIL",reason=type(e).__name__)
+        failures.append(key);record(check=key,status="FAIL",reason=type(e).__name__,lines=[t.lineno for t in __import__("traceback").extract_tb(e.__traceback__) if Path(t.filename)==Path(__file__)])
     finally:
         stop("bsr03-life")
 name="bsr03-life"
 def profile(value):
     args=[] if value is None else ["-e","BSR_HOSTED_PROFILE="+value]
     r=docker("run","--rm","--label",label,"--network=none",*limits,*args,"bsr03:deployment",ok=False)
-    assert r.returncode==64 and b"Hosted profile unavailable." in r.stderr
+    assert r.returncode==64 and b"Invalid hosted configuration." in r.stderr
 for value in (None,"research-uploads"):test("refused_profile_"+str(value),lambda v=value:profile(v))
 def inject(variant,kind):
     start(name,variant);t=ready()
+    for _ in range(200):
+        logs=docker("logs",name)
+        if b"Hosted gateway ready." in logs.stdout+logs.stderr:break
+        time.sleep(.1)
+    else:raise TimeoutError("Supervisor readiness announcement")
+    group=resources(name);before=(group/"memory.events").read_text()
     pid=out("exec",name,"sh","-ec",('pgrep -P 1 -x R' if kind=="worker" else 'pgrep -P 1 -x caddy'))
     assert pid.isdigit()
     docker("exec",name,"kill","-KILL",pid)
@@ -28,9 +34,9 @@ def inject(variant,kind):
     if variant=="frozen":
         assert rc==1 and b"Hosted process ended." in message
     else:
-        assert rc==137 and b"Hosted "+label_text+b" stopped unexpectedly (status 137)." in message
+        assert rc==137 and b"Hosted "+label_text+b" runtime failure (status 137)." in message
     assert not json.loads(out("inspect",name))[0]["State"]["Running"]
-    record(check="child_exit",revision=variant,child=kind,exit=rc,ready_ms=t)
+    record(check="child_exit",revision=variant,child=kind,exit=rc,ready_ms=t,oom_killed=json.loads(out("inspect",name))[0]["State"]["OOMKilled"],prekill_oom_counters=dict(line.split() for line in before.splitlines()))
 for variant in ("deployment",):
     for kind in ("worker","gateway"):test(variant+"_"+kind,lambda v=variant,k=kind:inject(v,k))
 def storage():
@@ -39,20 +45,28 @@ def storage():
     docker("exec",name,"sh","-ec",'test -e /tmp/unrelated-test-sentinel && test ! -e /tmp/bsr-hosted/worker/obsolete && test "$(stat -c %a /tmp/bsr-hosted/worker)" = 700')
     meta=json.loads(out("inspect",name))[0]
     assert meta["HostConfig"]["ReadonlyRootfs"] and not any(m["Type"]=="volume" for m in meta["Mounts"])
-    ports=out("exec",name,"cat","/proc/net/tcp")
-    assert "00000000:0EFE" in ports and "0100007F:0EFF" in ports and "00000000:0EFF" not in ports
+    listeners={}
+    for proc in ("tcp","tcp6"):
+        for line in out("exec",name,"cat","/proc/net/"+proc).splitlines()[1:]:
+            f=line.split()
+            if f[3]=="0A":
+                address,port=f[1].split(":")
+                listeners.setdefault(int(port,16),[]).append(address)
+    record(check="listeners",gateway=listeners.get(3838,[]),worker=listeners.get(3839,[]))
+    assert any(int(x,16)==0 for x in listeners[3838])
+    assert listeners[3839]==["0100007F"]
     assert list(meta["HostConfig"]["PortBindings"])==["3838/tcp"]
     fs=out("exec",name,"stat","-f","-c","%S %b","/tmp").split()
     assert int(fs[0])*int(fs[1])==128*1024**2
     r=docker("exec",name,"sh","-c","dd if=/dev/zero of=/tmp/bsr-hosted/worker/fill bs=1048576 count=129",ok=False)
     assert r.returncode!=0 and b"No space left" in r.stderr
-    r=docker("exec",name,"sh","-c","printf x >/tmp/full-check",ok=False)
-    assert r.returncode!=0
+    inode_capacity=int(out("exec",name,"stat","-f","-c","%c","/tmp"));assert inode_capacity==8192
+    record(check="hard_tmpfs",bytes=int(fs[0])*int(fs[1]),inode_capacity=inode_capacity,write_errno="ENOSPC")
     docker("exec",name,"rm","/tmp/bsr-hosted/worker/fill")
     assert ready()<85000
     docker("stop","-t","10",name)
     meta=json.loads(out("inspect",name))[0]
-    assert meta["State"]["ExitCode"]==143 and not meta["State"]["OOMKilled"]
+    assert meta["State"]["ExitCode"]==0 and not meta["State"]["OOMKilled"]
     docker("start",name);restart=ready()
     record(check="storage_restart",actual_bytes=int(fs[0])*int(fs[1]),enospc=True,ready_ms=t,restart_ms=restart,external=3838,loopback=3839)
 test("scratch_stale_stop_restart",storage)
@@ -60,7 +74,11 @@ def mock():
     temp=disk/"canary-caddy"
     docker("create","--name",name,"--label",label,"bsr03:deployment")
     docker("cp",name+":/usr/local/bin/caddy",temp)
-    run(["python3",dep/"validation/gateway-canary.py","--caddy",temp])
+    report=run(["python3",dep/"validation/gateway-canary.py","--caddy",temp]).stdout.decode()
+    cases=[line.split() for line in report.splitlines() if line.startswith("CASE ")]
+    assert len(cases)>=18
+    for _,method,route,encoding,size,status,received in cases:
+        record(check="gateway_case",method=method,route=route,encoding=encoding,bytes_sent=int(size),http=int(status),received=int(received))
     temp.unlink()
 test("zero_forwarded_canary_mock_upstream",mock)
 def http():
@@ -91,7 +109,41 @@ def full_start():
     rc=int(docker("wait",name,timeout=25).stdout)
     logs=docker("logs",name)
     data=logs.stdout+logs.stderr
-    record(check="startup_at_scratch_limit",exit=rc,diagnoses_storage=(b"No space left" in data or b"ENOSPC" in data))
-    assert rc!=0 and b"SYNTHETIC_TASK03_CANARY" not in data
+    record(check="startup_at_scratch_limit",exit=rc,diagnoses_storage=(b"scratch allocation exhausted" in data))
+    assert rc==73 and b"scratch allocation exhausted" in data and b"SYNTHETIC_TASK03_CANARY" not in data
 test("scratch_exhausted_start",full_start)
+def entrypoints():
+    tag="bsr03:deployment"
+    # Ordinary command arguments are rejected by the image itself.
+    a=run(["docker","run","--rm","--label",label,"--network=none","-e","BSR_HOSTED_PROFILE=example-only",tag,"Rscript","--version"],ok=False)
+    assert a.returncode==64
+    a=run(["docker","run","--rm","--label",label,"--network=none","--user","1000","-e","BSR_HOSTED_PROFILE=example-only",tag],ok=False)
+    assert a.returncode==64 and b"runtime UID" in a.stderr
+    docker("run","--rm","--label",label,"--network=none",tag,"sh","-ec","test -z \"$(ls -A /srv/shiny-server)\" && test ! -e /opt/shiny-server/samples && ! grep -Eq '^[[:space:]]*(listen|site_dir|app_dir)' /etc/shiny-server/shiny-server.conf")
+    src='p<-find.package("BreastSubtypeR");stopifnot(file.exists(file.path(p,"HOSTED-ONLY"))); f<-function(e) inherits(try(force(e),silent=TRUE),"try-error");stopifnot(f(BreastSubtypeR::iBreastSubtypeR()),f(sys.source(file.path(p,"ShinyBreastSubtypeR","ui.R"),new.env())),f(sys.source("/srv/breastsubtyper/app.R",new.env())),f(BreastSubtypeR:::.shiny_hosted_profile("local")))'
+    docker("run","--rm","--label",label,"--network=none",*limits,tag,"Rscript","--vanilla","-e",src)
+    conf=docker("run","--rm","--label",label,"--network=none","-e","BSR_HOSTED_PROFILE=example-only","-e","BSR_MAX_ITERATIONS=50",tag,ok=False)
+    assert conf.returncode==64
+    docker("run","--rm","--label",label,"--network=none",*limits,*mount(dep/"validation/supervisor-stubs.sh","/check"),tag,"bash","/check")
+    docker("run","--rm","--label",label,"--network=none",*limits,*mount(harness/"native-route.sh","/route"),tag,"bash","/route")
+    record(check="entrypoint_guards",vanilla=True,site_empty=True,invalid_uid=64,lower_ceiling=64,stub_worker_exit=23,stub_gateway_exit=17)
+test("guarded_image_and_pinned_shell",entrypoints)
+def startup_health():
+    start(name)
+    until=time.monotonic()+45;early=set()
+    while time.monotonic()<until:
+        try:
+            with urlopen(url,timeout=1) as reply:
+                if reply.status==200 and b"iBreastSubtypeR" in reply.read():break
+        except HTTPError as exc:early.add(exc.code)
+        except OSError:early.add(0)
+        time.sleep(.05)
+    else:raise TimeoutError("startup")
+    for _ in range(90):
+        state=json.loads(out("inspect",name))[0]["State"]["Health"]["Status"]
+        if state=="healthy":break
+        time.sleep(.5)
+    assert state=="healthy" and 502 not in early
+    record(check="health",before_ready=sorted(early),final=state)
+test("start_order_and_health",startup_health)
 if failures:raise SystemExit(1)

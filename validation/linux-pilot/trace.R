@@ -13,14 +13,17 @@ if (!isTRUE(getOption("bounded.trace"))) {
         set.seed(1992026)
     }))
     trace("BS_Multi", where=ns, print=FALSE, tracer=quote({
-        getOption("bounded.rec")$note("AUTO")
+        getOption("bounded.rec")$note("AUTO_START",sprintf("%.0f",as.numeric(Sys.time())*1000))
         options(bounded.in.auto=TRUE)
         set.seed(20260831)
-    }), exit=quote(options(bounded.in.auto=FALSE)))
+    }), exit=quote({
+        getOption("bounded.rec")$note("AUTO_END",sprintf("%.0f",as.numeric(Sys.time())*1000))
+        options(bounded.in.auto=FALSE)
+    }))
     trace("BS_parker", where=ns, print=FALSE, tracer=quote({
         if (!isTRUE(getOption("bounded.in.auto"))) set.seed(20260831)
     }))
     trace("BS_cIHC.itr", where=ns, print=FALSE, tracer=quote({
-        if (!isTRUE(getOption("bounded.in.auto"))) getOption("bounded.rec")$note("ITER",iteration)
+        getOption("bounded.rec")$note(if (isTRUE(getOption("bounded.in.auto"))) "AUTO_ITER" else "ITER",iteration)
     }))
 }

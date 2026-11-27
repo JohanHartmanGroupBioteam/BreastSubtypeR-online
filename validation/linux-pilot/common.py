@@ -9,13 +9,23 @@ harness=Path(__file__).resolve().parent
 label="bsr03.job="+os.environ["GITHUB_RUN_ID"]
 limits=["--cpus=2","--memory=4000000000","--memory-swap=4000000000"]
 url="http://127.0.0.1:3838"
-scratch=["--tmpfs","/tmp:rw,nosuid,nodev,size=128m,mode=1777"]
+scratch=["--tmpfs","/tmp:rw,nosuid,nodev,size=128m,nr_inodes=8192,mode=1777"]
 def run(args,timeout=360,ok=True):
     result=sp.run([str(a) for a in args],capture_output=True,timeout=timeout)
     if ok and result.returncode:
         raise RuntimeError("subprocess status "+str(result.returncode))
     return result
-def docker(*args,**kw):return run(["docker",*args],**kw)
+def docker(*args,**kw):
+    # Diagnostic commands in this harness explicitly select their executable.
+    # App starts without a command always exercise the release entry point.
+    args=list(args)
+    if args and args[0]=="run" and "--entrypoint" not in args:
+        i=next((i for i,a in enumerate(args) if a in ("bsr03:deployment","bsr03:frozen")),None)
+        if i is not None and i+1<len(args):
+            exe=args.pop(i+1)
+            assert exe in ("sh","bash","Rscript","cat","stat")
+            args[i:i]=["--entrypoint",exe]
+    return run(["docker",*args],**kw)
 def out(*args):return docker(*args).stdout.decode().strip()
 def record(**data):print("RESULT "+json.dumps(data,separators=(",",":")),flush=True)
 def mount(p,q,w=False):return ["--mount",f"type=bind,src={Path(p).resolve()},dst={q}"+("" if w else ",readonly")]

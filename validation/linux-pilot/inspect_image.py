@@ -9,8 +9,8 @@ for variant in ("deployment",):
     image=metadata(tag)
     assert image["RootFS"]["Layers"][:len(b["RootFS"]["Layers"])]==b["RootFS"]["Layers"]
     cfg=image["Config"]
-    assert cfg["User"]=="999" and cfg["Cmd"]==["/bin/bash","/opt/bsr/hosted/start.sh"]
-    assert cfg["Labels"]["org.breastsubtyper.package.revision"]=="797dc766b766f50b78ac6d229303bcaf193998f0"
+    assert cfg["User"]=="999" and cfg["Entrypoint"]==["/bin/bash","/opt/bsr/hosted/start.sh"] and cfg.get("Cmd") in (None,[]) and cfg.get("Healthcheck")
+    assert cfg["Labels"]["org.breastsubtyper.package.revision"]=="b8a449c77100af9253da13927555454378832f32"
     assert not cfg.get("Volumes") and not any(re.search(r"(?i)(token|password|secret|credential)=",x) for x in cfg["Env"])
     assert "3839/tcp" not in cfg["ExposedPorts"]
     # Scan every non-base layer, including discarded files. Count apt-generated
@@ -65,7 +65,7 @@ for variant in ("deployment",):
     record(check="layer_scan",image=variant,base_layers=len(b["RootFS"]["Layers"]),nonbase=len(layers),entries=files,strict_gate=strict.returncode,os_logs=sorted(logtypes),flagged=bad,classes=sorted(classes),preinstall_os_log_layers=denied,other_strict_denials=denied_elsewhere,package_install_layer=pkg_layer)
     # A broader signature can also match an upstream library's public parser
     # fixture. Retain the gate outcome; do not print possible secret contents.
-    if bad: (disk/"layer-fail").touch()
+    if bad or strict.returncode: (disk/"layer-fail").touch()
     listing=out("run","--rm","--label",label,"--network=none",*limits,tag,"sh","-ec",
         'cd /opt/bsr/library/BreastSubtypeR && sha256sum --quiet -c /opt/bsr/spec/assets.sha256 && test -s DATA-PROVENANCE.md && test -s /opt/bsr/notices/COPYING && test -s /usr/share/doc/bsr-caddy/LICENSE && Rscript --vanilla /opt/bsr/spec/verify.R && caddy version && id -u')
     assert "Verified 91" in listing and "v2.11.9" in listing and listing.endswith("999")

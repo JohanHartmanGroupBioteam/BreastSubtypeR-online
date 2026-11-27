@@ -1,9 +1,12 @@
 from common import *
 from proxy_probe import probe
+from peer_latency import measure_latency
 from playwright.sync_api import sync_playwright,expect
 import shutil
 exports=disk/"exports";exports.mkdir()
 measure=disk/"measure";measure.mkdir();measure.chmod(0o777)
+# Pre-create the aggregate-only counter so the observer can read across UIDs.
+(measure/"calls").touch();(measure/"calls").chmod(0o666)
 results=disk/"sessions";results.mkdir()
 chrome=shutil.which("google-chrome")
 name="bsr03-science"
@@ -128,13 +131,6 @@ def transport():
         b=pw.chromium.launch(executable_path=chrome);ctx,p=connect(b)
         docker("exec",name,"sh","-ec",'printf synthetic >/tmp/SYNTHETIC_TASK03_CANARY; touch -a -d @1000000000 /tmp/SYNTHETIC_TASK03_CANARY')
         # Ordinary client negotiation requests a slot with metadata only.
-        result=p.evaluate("""()=>new Promise(resolve=>{
-          Shiny.shinyapp.makeRequest('uploadInit',[[{name:'synthetic.txt',size:1,type:'text/plain'}]],
-            ()=>resolve('accepted'),()=>resolve('denied'),[]);
-          setTimeout(()=>resolve('timeout'),5000);
-        })""")
-        record(check="upload_initialization",outcome=result,status="PASS" if result=="denied" else "FAIL")
-        if result!="denied":errors.append("upload_initialization")
         p.evaluate("""()=>{const f={name:['synthetic.txt'],size:[9],type:['text/plain'],datapath:['/tmp/SYNTHETIC_TASK03_CANARY']};
             for(const id of ['GEX','anno','clinic','medians']) Shiny.setInputValue(id,f,{priority:'event'});}""")
         p.locator("#map").click()
@@ -156,20 +152,17 @@ def transport():
         assert not out("exec",name,"find","/tmp/bsr-hosted","-name","*SYNTHETIC_TASK03_CANARY*")
         logs=docker("logs",name);assert b"SYNTHETIC_TASK03_CANARY" not in logs.stdout+logs.stderr
         record(check="file_events_and_builtin_calibration",unchanged_access_time=True,staged_markers=0)
-        # An interrupted WebSocket can restore its session or need a new session.
-        p.evaluate("Shiny.shinyapp.$socket.close()")
-        try:
-            p.wait_for_function("window.Shiny?.shinyapp?.isConnected()",timeout=17000)
-            record(check="automatic_reconnect",status="PASS")
-        except Exception:
-            record(check="automatic_reconnect",status="FAIL")
-            errors.append("automatic_reconnect")
-            p.reload();p.wait_for_function("window.Shiny?.shinyapp?.isConnected()")
-            record(check="fresh_session_after_disconnect",status="PASS")
         ctx.close();b.close()
+def upload_lifecycle():
+    a=run([disk/"venv/bin/python",dep/"validation/session-upload-check.py",name,chrome],timeout=150)
+    line,=[x for x in a.stdout.decode().splitlines() if x.startswith("SOCKET ")]
+    record(check="metadata_lifecycle",**json.loads(line[7:]))
 def sessions():
     py=disk/"venv/bin/python"
-    run([py,dep/"validation/integrated/two_sessions.py",url,results,chrome],timeout=600)
+    events=run([py,dep/"validation/integrated/two_sessions.py",url,results,chrome],timeout=600).stdout.decode()
+    for line in events.splitlines():
+        if line.startswith("FOCUS "):
+            x=json.loads(line[6:]);record(check="two_session_time",stage=x["stage"],ms=x["ms"])
     # Reuse all four comparisons including the surviving session's downloads.
     # Bind the directory at its expected location inside the comparator container.
     docker("run","--rm","--label",label,"--network=none",*limits,*mount(results,"/review/validation"),
@@ -192,8 +185,8 @@ def observed(phase,extras,checks):
     finally:stop(name)
 wrapper=private/"instrumented-app.R"
 wrapper.write_bytes(b'source("/checks/trace.R")\n'+(dep/"app.R").read_bytes())
-group("production_gateway",lambda:observed("production",[],[("prefixed_proxy",lambda:probe(name)),("pilot_browser",lambda:run([disk/"venv/bin/python",dep/"validation/pilot-browser.py","--chrome",chrome],timeout=550)),("session_isolation",sessions)]))
-group("controlled_rng",lambda:observed("comparison",mount(wrapper,"/srv/breastsubtyper/app.R")+mount(harness,"/checks")+mount(measure,"/measure",True),[("scientific_browser",scientific),("admission_boundary",admission)]))
+group("production_gateway",lambda:observed("production",[],[("metadata_jobs",upload_lifecycle),("file_records",transport),("prefixed_proxy",lambda:probe(name)),("pilot_browser",lambda:run([disk/"venv/bin/python",dep/"validation/pilot-browser.py","--chrome",chrome],timeout=550)),("session_isolation",sessions)]))
+group("controlled_rng",lambda:observed("comparison",mount(wrapper,"/srv/breastsubtyper/app.R")+mount(harness,"/checks")+mount(measure,"/measure",True),[("scientific_browser",scientific),("admission_boundary",admission),("peer_latency",lambda:record(check="shared_worker_latency",**measure_latency(connect,example,setselect,chrome,measure/"calls")))]))
 group("PAM50_direct",lambda:oracle("/spec/parity.R",["/exports"]))
 group("AUTO_and_SSP_direct",lambda:oracle("/checks/other-api.R"))
 if errors:raise SystemExit(1)
