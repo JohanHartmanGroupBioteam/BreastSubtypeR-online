@@ -1,51 +1,63 @@
-name: Validate unpublished integration candidate
+name: Bounded hosted Linux validation
 on:
   workflow_dispatch:
     inputs:
-      phase:
-        description: Candidate validation phases
-        type: choice
-        options: [full, focus, workloads, sessions]
-        default: full
+      expected_sha:
+        description: Reviewed public harness revision
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
   validate:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/validation/integrated-ba1e04e'
+    if: github.event.repository.full_name == 'JohanHartmanGroupBioteam/BreastSubtypeR-online' && github.ref == 'refs/heads/validation/hosted-linux-03b' && github.sha == inputs.expected_sha && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    environment: task03b-private-validation
+    timeout-minutes: 120
     env:
-      CANDIDATE_PHASE: ${{ inputs.phase }}
-      BSR_PRIVATE: /dev/shm/bsr-${{ github.run_id }}-${{ github.run_attempt }}
+      PRIVATE: /dev/shm/bsr03-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Verify standard hosted Linux
+      - name: Verify runner and reviewed public harness
         env:
           HOST_KIND: ${{ runner.environment }}
         run: |
+          set -euo pipefail
           test "$HOST_KIND" = github-hosted
-          test "$(uname -m)" = x86_64
+          test "${RUNNER_DEBUG:-0}" != 1
           . /etc/os-release
-          echo "$PRETTY_NAME $ImageOS/$ImageVersion $(uname -r)"
-      - name: Verify frozen input in private scratch
+          test "$VERSION_ID" = 24.04
+          test "$(uname -m)" = x86_64
+          git init -q .
+          git fetch --quiet --no-tags --depth=1 https://github.com/JohanHartmanGroupBioteam/BreastSubtypeR-online.git "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          DISK="$RUNNER_TEMP/bsr03-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "DISK=$DISK" >> "$GITHUB_ENV"
+          mkdir -m 700 "$PRIVATE" "$DISK"
+          /usr/bin/python3 -m venv "$DISK/venv"
+          "$DISK/venv/bin/pip" install --only-binary=:all: --require-hashes --no-cache-dir --disable-pip-version-check -q -r validation/integrated/browser-requirements.txt
+          command -v google-chrome >/dev/null
+      - name: Verify private source
         env:
-          CANDIDATE_INPUT: ${{ secrets.BSR_T02B_BA1E04E_BUNDLE }}
-          OBSERVER_INPUT: ${{ secrets.BSR_T02B_BA1E04E_DRIVERS }}
-          OBSERVER_SHA: 83b211c207ab8826630ad5a4528911965da49fa2ee0415a99bc981da7d7ba5c5
-        run: bash validation/integrated/ci.sh stage
-      - name: Build candidate and verify dependency inventory
-        run: bash validation/integrated/ci.sh build
-      - name: Install external browser observer
-        id: tools
-        run: bash validation/integrated/ci.sh tools
-      - name: Compare representative synthetic workflows
-        if: inputs.phase == 'full' || inputs.phase == 'workloads'
-        run: bash validation/integrated/ci.sh workloads
-      - name: Verify candidate browser, parity and concurrent sessions
-        if: '!cancelled() && steps.tools.outcome == ''success'' && inputs.phase != ''workloads'''
-        run: bash validation/integrated/ci.sh focus
-      - name: Remove and verify ephemeral candidate material
+          PKG_A: ${{ secrets.TASK03B_PKG_A }}
+          PKG_B: ${{ secrets.TASK03B_PKG_B }}
+          DEP: ${{ secrets.TASK03B_DEP }}
+        run: python3 validation/linux-pilot/stage.py
+      - name: Build and identify both local images
+        id: build
+        run: bash validation/linux-pilot/build.sh
+      - name: Inspect layers and runtime inventory
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 validation/linux-pilot/inspect_image.py
+      - name: Exercise gateway and supervisor lifecycle
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 validation/linux-pilot/lifecycle.py
+      - name: Run installed-package assertions
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: bash validation/linux-pilot/native.sh
+      - name: Observe browser sessions and scientific parity
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: "$DISK/venv/bin/python validation/linux-pilot/science.py"
+      - name: Remove and verify job material
         if: always()
-        run: bash validation/integrated/ci.sh cleanup
+        run: bash validation/linux-pilot/cleanup.sh
