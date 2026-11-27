@@ -3,6 +3,7 @@ from pathlib import Path
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess as sp
 import sys
@@ -29,7 +30,14 @@ def call(cmd,label,timeout=900):
         # Diagnostics are structural only. Raw observer output stays private.
         lines=(p.stderr+"\n"+p.stdout).splitlines()
         classes=[l.split(":",1)[0].strip() for l in lines if l.startswith(("AssertionError","TimeoutError","Error","RuntimeError","PermissionError","FileNotFoundError","playwright."))]
-        emit(failed=label,status=p.returncode,exception=[x[:90] for x in classes[-3:]])
+        frames=[(Path(file).name,number) for file,number in re.findall(r'File "([^"]+)", line (\d+)',p.stderr) if Path(file).name in ("browser.py","calibration-browser.py","concurrent.py")]
+        landmarks={}
+        for fn in results.glob("*/browser-results.json"):
+            rows=json.loads(fn.read_text())
+            if rows:
+                landmarks[fn.parent.name]={k:v for k,v in rows[-1].items() if k in ("classes","kind","cohort","step","case","rerun_default","status")}
+        r_errors=[s[:120] for s in lines if s.startswith(("Error: ","Execution halted")) and not any(c in s for c in ("/","@","<","http"))]
+        emit(failed=label,status=p.returncode,exception=[x[:90] for x in classes[-3:]],locations=frames[-4:],last_completed=landmarks,r_errors=r_errors[-2:])
         raise RuntimeError(label)
     return p.stdout.strip()
 def mount(src,dest,w=False):

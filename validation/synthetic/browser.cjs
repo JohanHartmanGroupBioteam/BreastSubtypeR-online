@@ -87,8 +87,11 @@ async function upload(page, id, file, expected) {
         throw Error("Unexpected upload outcome for " + id + " (" + status + ")");
 }
 async function button(page, id) {
+    return clickAndWait(page, page.locator('#' + id));
+}
+async function clickAndWait(page, locator) {
     const idle = await page.evaluate(() => window.benchIdle);
-    await page.locator("#" + id).click();
+    await locator.click();
     await page.waitForFunction(n => window.benchIdle > n, idle, {timeout: 880000});
 }
 async function control(page, id, value, radio = false) {
@@ -132,7 +135,7 @@ async function compute(page, method, code, prefix = code) {
     }), code === "auto" ? ["multi_plot"] : ["pie1","heat2"]));
     record({metric: prefix + "-click-through-decoded-plots", ms: Math.round(performance.now() - runStart)});
     const kinds = code === "pam" ? ["calls","full"] : ["calls"];
-    if ((await page.locator('#export_kind input[value="full"]').count() > 0) !== (code !== "auto"))
+    if ((await page.getByRole("radio", {name: "Full metrics (incl. ROR)", exact: true}).count() > 0) !== (code !== "auto"))
         throw Error("Unexpected full export availability " + code);
     for (const kind of kinds) {
         await stage(prefix + "-" + kind + "-download", async () => {
@@ -178,7 +181,7 @@ async function main() {
             for (const phase of ["first","cached"]) {
                 if (phase === "cached") await button(page,'export_kind input[value="calls"]');
                 await stage("ssp-ror-" + phase, async () => {
-                    await button(page,'export_kind input[value="full"]');
+                    await clickAndWait(page,page.getByRole("radio", {name: "Full metrics (incl. ROR)", exact: true}));
                     await page.locator("#download").waitFor();
                     const next = page.waitForEvent("download");
                     await page.locator("#download").click();

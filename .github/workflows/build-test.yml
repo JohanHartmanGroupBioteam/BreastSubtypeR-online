@@ -37,12 +37,13 @@ jobs:
       - name: Build candidate and verify dependency inventory
         run: bash validation/integrated/ci.sh build
       - name: Install external browser observer
+        id: tools
         run: bash validation/integrated/ci.sh tools
       - name: Compare representative synthetic workflows
         if: inputs.phase != 'focus'
         run: bash validation/integrated/ci.sh workloads
       - name: Verify candidate browser, parity and concurrent sessions
-        if: inputs.phase != 'workloads'
+        if: '!cancelled() && steps.tools.outcome == ''success'' && inputs.phase != ''workloads'''
         run: bash validation/integrated/ci.sh focus
       - name: Remove and verify ephemeral candidate material
         if: always()

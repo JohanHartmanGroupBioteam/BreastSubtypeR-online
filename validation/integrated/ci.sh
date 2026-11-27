@@ -37,7 +37,8 @@ PY
         test "$(id -u)" = 999
         test ! -w /opt/bsr/library/BreastSubtypeR
         test ! -e /run/secrets/candidate_delta
-        test -z "$(find /opt/bsr /srv/breastsubtyper /candidate -name "*.bundle" -o -name .git -o -name overlay.tar)"
+        test ! -e /candidate
+        test -z "$(find /opt/bsr /srv/breastsubtyper -name "*.bundle" -o -name .git -o -name overlay.tar)"
         cd /opt/bsr/library/BreastSubtypeR
         sha256sum --quiet -c /opt/bsr/spec/assets.sha256
         Rscript --vanilla /opt/bsr/spec/verify.R

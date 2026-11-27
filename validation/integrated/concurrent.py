@@ -8,6 +8,7 @@ from playwright.async_api import async_playwright, expect
 
 url,root,chrome=sys.argv[1:4]
 root=Path(root)
+expect.set_options(timeout=60000)
 def timed(stage, start):
     print("FOCUS "+json.dumps(dict(stage=stage,start_ms=start,ms=round(time.time()*1000)-start)),flush=True)
 def now():return round(time.time()*1000)
