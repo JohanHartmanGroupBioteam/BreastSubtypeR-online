@@ -1,0 +1,7 @@
+fixture	regime	features	samples	seed	input	bytes	sha256	model_ids	missing_values	eligibility
+norm_5350x100	normalized_log2	5350	100	260210	GEX	5354626	49bd40cbffd9716bbcf4b9be0725e97e10a9ee96ffe36302d5c86a18a73f1ac6	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch
+norm_5350x100	normalized_log2	5350	100	260210	anno	193582	340ebdb5fd84002bbe9fb572a80d24642ac706232daf78fe04cd25c893637d4d	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch
+norm_5350x100	normalized_log2	5350	100	260210	clinic	3732	bd3bd6409fe9cf23e20820e5d07c703f94847bfa5bc165d7a4a8d1461de39e58	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch
+raw_5350x100	raw	5350	100	260211	GEX	1807805	f0f9223d616f0a44f2b99fe74999d317261a1a0431921b19b80532a8940623e5	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch
+raw_5350x100	raw	5350	100	260211	anno	219775	a34f8464f237d1f2a6d33e4796ab5e3745334d20534064145511f6f1618272d6	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch
+raw_5350x100	raw	5350	100	260211	clinic	3632	1db1180aa883ff53fbdc57ad14bdb332af729c406d0407bfce3a85914d1d7540	569	0	Mixed ER/HER2; all four receptor strata >= 24; verify actual AUTO dispatch

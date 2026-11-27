@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Record the standard Ubuntu runner
         env:
           HOST_KIND: ${{ runner.environment }}
@@ -31,3 +32,8 @@ jobs:
       - name: Record aggregate measurements
         if: always()
         run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure two targeted synthetic uploads
+        if: success() && github.ref == 'refs/heads/benchmark/linux-upload-5350'
+        run: |
+          git diff --exit-code dadd78bc7d2ca4fd2753252849956c35354dbddf HEAD -- Dockerfile .dockerignore app.R shiny-server.conf deps/
+          timeout --kill-after=10s 150m python3 -u validation/synthetic/run.py breastsubtyper-online:prototype
