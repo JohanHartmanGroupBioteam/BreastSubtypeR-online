@@ -1,4 +1,5 @@
 from common import *
+from proxy_probe import probe
 from playwright.sync_api import sync_playwright,expect
 import shutil
 exports=disk/"exports";exports.mkdir()
@@ -37,9 +38,11 @@ def example(p,key):
     expect(radio).to_be_checked();expect(radio).to_be_disabled()
     expect(p.locator('input[type=file]')).to_have_count(0)
 def kind(p,value):
-    radio=p.locator('#export_kind input[value="'+value+'"]')
+    radio=p.get_by_role("radio",name="Full metrics (incl. ROR)" if value=="full" else "Calls only",exact=True)
+    token=radio.get_attribute("value")
     radio.check()
-    p.wait_for_function("v=>Shiny.shinyapp.$inputValues.export_kind===v",arg=value)
+    p.wait_for_function("v=>Shiny.shinyapp.$inputValues.export_kind===v",arg=token)
+    expect(radio).to_be_checked()
 def download(p,filename,suffix):
     link=p.locator("#download");expect(link).to_be_visible()
     with p.expect_download() as transfer:link.click()
@@ -79,28 +82,44 @@ def scientific():
                     p.get_by_role("button",name="Cancel",exact=True).click()
                     assert ctx.request.get(old).status==200
                 record(check="browser_exports_plots",example=key,method=code)
-            if key=="oslo":
-                setselect(p,"#BSmethod","cIHC.itr")
-                expect(p.locator("#iteration")).to_have_value("100")
-                p.locator("#run").click()
-                expect(p.locator("#download")).to_be_visible(timeout=180000)
-                before=(measure/"calls").read_text().splitlines()
-                assert any(l.strip()=="ITER 100" for l in before)
-                p.evaluate("Shiny.setInputValue('iteration',101,{priority:'event'})")
-                p.wait_for_function("Shiny.shinyapp.$inputValues.iteration===101")
-                p.locator("#run").click()
-                expect(p.locator("#analysis_error")).to_contain_text("up to 100")
-                expect(p.locator("#download")).to_have_count(0)
-                assert before==(measure/"calls").read_text().splitlines()
-                record(check="iteration",admitted=100,rejected=101,rejected_calls=0)
         ctx.close();b.close()
     calls=[s.strip() for s in (measure/"calls").read_text().splitlines()]
     for flag in (0,1):
         for lazy in (0,1):assert f"MAP {flag} 0 {flag} {lazy}" in calls
     record(check="mapping",raw=[False,True],impute=False,length_for_raw=True)
+def admission():
+    with sync_playwright() as pw:
+        b=pw.chromium.launch(executable_path=chrome)
+        ctx,p=connect(b)
+        example(p,"oslo")
+        p.locator("#map").click()
+        expect(p.locator("#input_coverage table")).to_be_visible()
+        setselect(p,"#BSmethod","cIHC.itr")
+        expect(p.locator("#iteration")).to_have_value("100")
+        p.locator("#run").click()
+        expect(p.locator("#download")).to_be_visible(timeout=180000)
+        before=(measure/"calls").read_text().splitlines()
+        assert any(l.strip()=="ITER 100" for l in before)
+        p.evaluate("Shiny.setInputValue('iteration',101,{priority:'event'})")
+        p.wait_for_function("Shiny.shinyapp.$inputValues.iteration===101")
+        p.locator("#run").click()
+        expect(p.locator("#analysis_error")).to_contain_text("up to 100")
+        expect(p.locator("#download")).to_have_count(0)
+        assert before==(measure/"calls").read_text().splitlines()
+        record(check="iteration",admitted=100,rejected=101,rejected_calls=0)
+        ctx.close();b.close()
+
 def oracle(script,args=()):
     bind=mount(dep/"validation","/spec")+mount(harness,"/checks")+mount(exports,"/exports")
-    p=docker("run","--rm","--label",label,"--network=none",*limits,*bind,"bsr03:deployment","Rscript","--vanilla",script,*args,timeout=900)
+    p=docker("run","--rm","--label",label,"--network=none",*limits,*bind,"bsr03:deployment","Rscript","--vanilla",script,*args,timeout=900,ok=False)
+    if p.returncode:
+        msg=(p.stderr+p.stdout).decode(errors="replace")
+        record(check="oracle_diagnostic",script=Path(script).name,
+               missing_file="cannot open" in msg,dimension="dim(" in msg,
+               mismatch="Mismatch" in msg or "mismatch" in msg,
+               check_names="names(" in msg,check_na="is.na" in msg,
+               numeric="all.equal" in msg,ordered_calls="as.character" in msg)
+        raise RuntimeError("fresh direct comparator")
     for l in p.stdout.decode(errors="replace").splitlines():
         if re.fullmatch(r"(?:PASS (?:OSLO|TCGA)-(?:full|calls)\.tsv \d+ rows \d+ columns|PARITY (?:oslo|tcga) (?:ssp|auto) \d+ \d+\s*|COMPARE candidate (?:raw|norm) full SSP.ROR PASS \d+ \d+\s*)",l):
             print("API",l,flush=True)
@@ -173,8 +192,8 @@ def observed(phase,extras,checks):
     finally:stop(name)
 wrapper=private/"instrumented-app.R"
 wrapper.write_bytes(b'source("/checks/trace.R")\n'+(dep/"app.R").read_bytes())
-group("production_gateway",lambda:observed("production",[],[("pilot_browser",lambda:run([disk/"venv/bin/python",dep/"validation/pilot-browser.py","--chrome",chrome],timeout=550)),("browser_transport",transport),("session_isolation",sessions)]))
-group("controlled_rng",lambda:observed("comparison",mount(wrapper,"/srv/breastsubtyper/app.R")+mount(harness,"/checks")+mount(measure,"/measure",True),[("scientific_browser",scientific)]))
+group("production_gateway",lambda:observed("production",[],[("prefixed_proxy",lambda:probe(name)),("pilot_browser",lambda:run([disk/"venv/bin/python",dep/"validation/pilot-browser.py","--chrome",chrome],timeout=550)),("session_isolation",sessions)]))
+group("controlled_rng",lambda:observed("comparison",mount(wrapper,"/srv/breastsubtyper/app.R")+mount(harness,"/checks")+mount(measure,"/measure",True),[("scientific_browser",scientific),("admission_boundary",admission)]))
 group("PAM50_direct",lambda:oracle("/spec/parity.R",["/exports"]))
 group("AUTO_and_SSP_direct",lambda:oracle("/checks/other-api.R"))
 if errors:raise SystemExit(1)

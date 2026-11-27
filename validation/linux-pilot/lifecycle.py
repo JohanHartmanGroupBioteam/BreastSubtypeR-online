@@ -31,10 +31,10 @@ def inject(variant,kind):
         assert rc==137 and b"Hosted "+label_text+b" stopped unexpectedly (status 137)." in message
     assert not json.loads(out("inspect",name))[0]["State"]["Running"]
     record(check="child_exit",revision=variant,child=kind,exit=rc,ready_ms=t)
-for variant in ("frozen","deployment"):
+for variant in ("deployment",):
     for kind in ("worker","gateway"):test(variant+"_"+kind,lambda v=variant,k=kind:inject(v,k))
 def storage():
-    cmd=["bash","-ec",'mkdir -m 700 -p /tmp/bsr-hosted/worker; touch /tmp/bsr-hosted/worker/obsolete /tmp/unrelated-test-sentinel; exec bash /opt/bsr/hosted/start.sh']
+    cmd=["bash","-ec",'mkdir -m 700 /tmp/bsr-hosted /tmp/bsr-hosted/worker; touch /tmp/bsr-hosted/worker/obsolete /tmp/unrelated-test-sentinel; exec bash /opt/bsr/hosted/start.sh']
     start(name,cmd=cmd);t=ready()
     docker("exec",name,"sh","-ec",'test -e /tmp/unrelated-test-sentinel && test ! -e /tmp/bsr-hosted/worker/obsolete && test "$(stat -c %a /tmp/bsr-hosted/worker)" = 700')
     meta=json.loads(out("inspect",name))[0]
@@ -77,4 +77,21 @@ def http():
     except HTTPError as exc:code=exc.code
     record(check="unstripped_path",http=code)
 test("ordinary_http_policy",http)
+def cleanup_in_place():
+    # A test-only parent inspects the same tmpfs after the real supervisor exits.
+    wrapper='bash /opt/bsr/hosted/start.sh & p=$!; trap "kill -TERM $p" USR1; while kill -0 "$p" 2>/dev/null; do wait "$p" || true; done; test -e /tmp/peer-owned && test ! -e /tmp/bsr-hosted/worker'
+    start(name,cmd=["bash","-c",wrapper]);ready()
+    docker("exec",name,"sh","-ec","touch /tmp/peer-owned /tmp/bsr-hosted/worker/owned")
+    docker("kill","--signal=USR1",name)
+    assert int(docker("wait",name,timeout=20).stdout)==0
+test("cleanup_on_same_scratch",cleanup_in_place)
+def full_start():
+    cmd=["bash","-c","dd if=/dev/zero of=/tmp/fill bs=1M count=129 2>/dev/null || true; exec bash /opt/bsr/hosted/start.sh"]
+    start(name,cmd=cmd)
+    rc=int(docker("wait",name,timeout=25).stdout)
+    logs=docker("logs",name)
+    data=logs.stdout+logs.stderr
+    record(check="startup_at_scratch_limit",exit=rc,diagnoses_storage=(b"No space left" in data or b"ENOSPC" in data))
+    assert rc!=0 and b"SYNTHETIC_TASK03_CANARY" not in data
+test("scratch_exhausted_start",full_start)
 if failures:raise SystemExit(1)

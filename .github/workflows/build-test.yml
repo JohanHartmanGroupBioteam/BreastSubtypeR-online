@@ -43,7 +43,7 @@ jobs:
           PKG_B: ${{ secrets.TASK03B_PKG_B }}
           DEP: ${{ secrets.TASK03B_DEP }}
         run: python3 validation/linux-pilot/stage.py
-      - name: Build and identify both local images
+      - name: Build and identify corrected local image
         id: build
         run: bash validation/linux-pilot/build.sh
       - name: Inspect layers and runtime inventory
