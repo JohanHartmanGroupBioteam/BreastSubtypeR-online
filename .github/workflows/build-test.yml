@@ -1,33 +1,110 @@
-name: Build and test BreastSubtypeR Online
+name: Bounded private Linux compatibility validation
 on:
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      deployment_sha:
+        required: true
+        type: string
+      payload_sha:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
-  verify:
-    if: github.event.repository.private == false
+  validate:
+    if: github.event.repository.full_name == 'JohanHartmanGroupBioteam/BreastSubtypeR-online' && !github.event.repository.private && github.ref == 'refs/heads/validation/custom-app-04b' && github.sha == inputs.expected_sha && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    environment: task04b-private-validation
+    timeout-minutes: 95
+    env:
+      PRIVATE: /dev/shm/bsr04-${{ github.run_id }}-${{ github.run_attempt }}
+      PRIOR: /dev/shm/bsr04-${{ github.run_id }}-${{ github.run_attempt }}/prior
+      DEP_SHA: ${{ inputs.deployment_sha }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Record the standard Ubuntu runner
+      - name: Verify standard runner
         env:
           HOST_KIND: ${{ runner.environment }}
         run: |
+          set -euo pipefail
+          DISK="$RUNNER_TEMP/bsr04-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "DISK=$DISK" >> "$GITHUB_ENV"
           test "$HOST_KIND" = github-hosted
-          test "$(uname -m)" = x86_64
+          test "${RUNNER_DEBUG:-0}" != 1
           . /etc/os-release
-          echo "$PRETTY_NAME; kernel=$(uname -r); runner_image=$ImageOS/$ImageVersion"
-          echo "visible_cpus=$(nproc)"; grep MemTotal /proc/meminfo
-      - name: Build the locked AMD64 image
+          test "$VERSION_ID" = 24.04
+          test "$(uname -m)" = x86_64
+          mkdir -m 700 "$PRIVATE" "$DISK"
+          command -v docker >/dev/null
+          command -v google-chrome >/dev/null
+      - name: Stage verified inputs
+        env:
+          PAYLOAD_SHA: ${{ inputs.payload_sha }}
+          PART_A: ${{ secrets.TASK04B_A }}
+          PART_B: ${{ secrets.TASK04B_B }}
+          PART_C: ${{ secrets.TASK04B_C }}
+          PART_D: ${{ secrets.TASK04B_D }}
+          PART_E: ${{ secrets.TASK04B_E }}
         run: |
-          docker buildx build --platform linux/amd64 --load \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            -t breastsubtyper-online:prototype .
-      - name: Test the running image under the target limits
-        run: bash validation/verify.sh breastsubtyper-online:prototype "$RUNNER_TEMP/bsr-results"
-      - name: Record aggregate measurements
+          python3 - <<'PY'
+          import os,base64,hashlib,io,tarfile
+          from pathlib import Path
+          r=Path(os.environ["PRIVATE"])
+          data=base64.b64decode("".join(os.environ.pop("PART_"+k) for k in "ABCDE"),validate=True)
+          assert hashlib.sha256(data).hexdigest()==os.environ["PAYLOAD_SHA"] and len(data)<180000
+          with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+              for m in t:
+                  assert m.isfile() and m.size < 900000 and (m.name in {"inputs.json","commit.obj","deployment.diff"} or (m.name.startswith("checks/") and len(Path(m.name).parts)==2 and ".." not in m.name))
+                  target=r/m.name
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  target.write_bytes(t.extractfile(m).read())
+          PY
+          python3 "$PRIVATE/checks/stage.py"
+      - name: Prepare locked observer
+        run: |
+          python3 -m venv "$DISK/venv"
+          "$DISK/venv/bin/pip" install --only-binary=:all: --require-hashes --no-cache-dir --disable-pip-version-check -q -r "$PRIVATE/deployment/validation/integrated/browser-requirements.txt"
+          python3 "$PRIVATE/checks/guard-unit.py"
+      - name: Build private candidate
+        id: build
+        run: bash "$PRIVATE/checks/build.sh"
+      - name: Verify image and inventory
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/inventory.py"
+      - name: Check shell and launch guards
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/contract.py" shell_and_guards
+      - name: Check primary runtime
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/contract.py" lifecycle
+      - name: Check gateway admission
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/contract.py" gateway
+      - name: Check metadata refusal
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: |
+          "$DISK/venv/bin/python" "$PRIVATE/checks/meta-observe.py"
+      - name: Check example and API smoke
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/contract.py" scientific
+      - name: Check scratch pressure and recovery
+        if: '!cancelled() && steps.build.outcome == ''success'''
+        run: python3 "$PRIVATE/checks/contract.py" pressure
+      - name: Remove and verify job material
         if: always()
-        run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -euo pipefail
+          test "$PRIVATE" = "/dev/shm/bsr04-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$DISK" = "$RUNNER_TEMP/bsr04-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for id in $(docker ps -aq --filter "label=bsr04.job=$GITHUB_RUN_ID"); do docker rm -fv "$id" >/dev/null; done
+          if docker image inspect bsr04:candidate >/dev/null 2>&1; then docker image rm -f bsr04:candidate >/dev/null; fi
+          builder=bsr04-$GITHUB_RUN_ID
+          if docker buildx inspect "$builder" >/dev/null 2>&1; then docker buildx rm "$builder" >/dev/null; fi
+          sudo -n rm -rf -- "$PRIVATE" "$DISK"
+          test ! -e "$PRIVATE" && test ! -e "$DISK"
+          test -z "$(docker ps -aq --filter "label=bsr04.job=$GITHUB_RUN_ID")"
+          test -z "$(docker image ls -q bsr04)"
+          test -z "$(docker volume ls -q --filter "name=buildx_buildkit_${builder}")"
+          echo "PASS ephemeral source, local candidate, containers and builder retired"
