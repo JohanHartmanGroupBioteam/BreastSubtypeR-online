@@ -1,0 +1,52 @@
+name: Reviewed Online integration
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Public reads only. No actions, cache, artifact, credential, or environment.
+permissions: {}
+
+jobs:
+  online-reviewed-tree: &verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify ${{ github.event.pull_request.head.sha }} against ${{ github.sha }}
+        shell: bash
+        env:
+          HEAD_OID: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_ALLOW_PROTOCOL: https
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1473700865
+          test "$GITHUB_REPOSITORY" = JohanHartmanGroupBioteam/BreastSubtypeR-online
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "$GITHUB_ACTOR_ID" = 29406706
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ $HEAD_OID =~ ^[0-9a-f]{40}$ && $PR_NUMBER =~ ^[1-9][0-9]*$ ]]
+          test "$GITHUB_REF" = "refs/pull/$PR_NUMBER/merge"
+          repo=$(mktemp -d)
+          cd "$repo"
+          git init --quiet
+          git -c credential.helper= -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
+            https://github.com/JohanHartmanGroupBioteam/BreastSubtypeR-online.git \
+            refs/heads/main:refs/check/main \
+            refs/heads/codex/online-pr-checks:refs/check/branch \
+            "refs/heads/online-approved/$HEAD_OID:refs/check/approved" \
+            "refs/pull/$PR_NUMBER/head:refs/check/head" \
+            "refs/pull/$PR_NUMBER/merge:refs/check/merge"
+          test "$(git rev-parse refs/check/approved)" = "$HEAD_OID"
+          test "$(git rev-parse refs/check/merge)" = "$GITHUB_SHA"
+          git show refs/check/approved:validation/pr_gate.py > "$RUNNER_TEMP/pr_gate.py"
+          echo "6fc15aeea75cb3a8a55c1120f67d3590a1aada8370d56455f577f9fa49bbd050  $RUNNER_TEMP/pr_gate.py" | sha256sum --check
+          git show refs/check/approved:validation/pr_regression.py > "$RUNNER_TEMP/pr_regression.py"
+          echo "a0fff9983fa9130b937368d42c7df167107f5d367901aacc611e2b577d43403b  $RUNNER_TEMP/pr_regression.py" | sha256sum --check
+          export GIT_ALLOW_PROTOCOL=file
+          python3 -I -B "$RUNNER_TEMP/pr_gate.py"
+
+  online-offline-regression: *verify

@@ -1,0 +1,29 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	log {
+		output discard
+	}
+}
+
+http://:3838 {
+	bind {$BSR_BIND:127.0.0.1}
+	route {
+		@file path_regexp file (?i)(^|/)(upload|uploadie)(/|$)
+		respond @file "File uploads are disabled." 403
+		@write not method GET HEAD
+		respond @write "This pilot accepts packaged examples only." 403
+		@declared header_regexp Content-Length ^0*[1-9][0-9]*$
+		respond @declared "Request bodies are disabled." 403
+		# Replace the inbound body even when its length is unknown. The
+		# request_body handler resolves this explicit empty variable before proxying.
+		vars pilot_empty ""
+		request_body {
+			set {http.vars.pilot_empty}
+		}
+		reverse_proxy 127.0.0.1:3839 {
+			header_up -Content-Length
+		}
+	}
+}

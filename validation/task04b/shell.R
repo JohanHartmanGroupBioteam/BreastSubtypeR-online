@@ -1,0 +1,12 @@
+stopifnot(getRversion() == "4.6.2", file.exists("/usr/bin/dash"))
+expected <- "word with spaces"
+cmd <- paste("printf '%s\\n'", shQuote(expected))
+stopifnot(identical(system(cmd, intern=TRUE), expected))
+stopifnot(identical(system2("/bin/sh", c("-c", shQuote(cmd)), stdout=TRUE), expected))
+stopifnot(system("exit 17", ignore.stdout=TRUE, ignore.stderr=TRUE) == 17L)
+stopifnot(system2("/bin/sh", c("-c", shQuote("exit 23"))) == 23L)
+stopifnot(identical(system("printf '%s' first | tr a-z A-Z", intern=TRUE), "FIRST"))
+stopifnot(identical(system2("/usr/bin/dash", c("-c", shQuote(cmd)), stdout=TRUE), expected))
+stopifnot(identical(system2("/bin/sh", c("-c", shQuote("test -n \"$BASH_VERSION\" && printf '%s' bash")), stdout=TRUE), "bash"))
+stopifnot(inherits(try(BreastSubtypeR::iBreastSubtypeR(), silent=TRUE),"try-error"))
+cat("Verified shell quoting, pipeline, invocation, exit codes and ordinary-launch refusal.\n")

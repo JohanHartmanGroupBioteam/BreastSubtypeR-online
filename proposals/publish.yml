@@ -1,63 +1,239 @@
-name: Publish an approved BreastSubtypeR Online image
+name: Validate and promote one BreastSubtypeR OCI archive
 on:
   workflow_dispatch:
     inputs:
       package_sha:
-        description: Approved full BreastSubtypeR commit
+        description: Approved BreastSubtypeR 1.7.1 devel SHA (435ddf764d23)
         required: true
         type: string
       deployment_sha:
-        description: Approved full deployment repository commit on main
+        description: Approved public deployment main commit for this release
         required: true
         type: string
+
 permissions: {}
 concurrency:
   group: ghcr-breastsubtyper-online-release
   cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  PACKAGE_SHA: ${{ inputs.package_sha }}
+  DEP_SHA: ${{ inputs.deployment_sha }}
+  PYTHONDONTWRITEBYTECODE: '1'
+
 jobs:
-  release:
-    if: github.event.repository.private == false && github.repository == 'JohanHartmanGroupBioteam/BreastSubtypeR-online' && github.ref == 'refs/heads/main'
-    environment: ghcr-release
+  build_review:
+    if: github.actor_id == '29406706' && github.actor == 'sifakise' && github.run_attempt == '1'
+    environment: ghcr-build
+    outputs:
+      authorization: ${{ steps.review.outputs.authorization }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 5
     permissions:
       contents: read
-      packages: write
+      actions: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify release inputs
+      - name: Require maintainer approval for this dispatch and both commits
+        id: review
         env:
-          PACKAGE_SHA: ${{ inputs.package_sha }}
-          DEPLOYMENT_SHA: ${{ inputs.deployment_sha }}
+          READ_APPROVAL_TOKEN: ${{ github.token }}
+          APPROVED_DEPLOYMENT: ${{ vars.GHCR_APPROVED_DEPLOYMENT_SHA }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
+        run: python3 validation/release-control.py authorize-build
+
+  validate:
+    needs: build_review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.handoff.outputs.artifact-id }}
+      receipt_sha: ${{ steps.seal.outputs.receipt_sha }}
+      root_digest: ${{ steps.seal.outputs.root_digest }}
+    steps:
+      - name: Verify the dispatch and standard runner
+        env:
+          APPROVED_DEPLOYMENT: ${{ vars.GHCR_APPROVED_DEPLOYMENT_SHA }}
+          HOST_KIND: ${{ runner.environment }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
+          RECIPIENT: ${{ vars.GHCR_HANDOFF_RECIPIENT }}
         run: |
-          set -eu
-          test "$GITHUB_SHA" = "$DEPLOYMENT_SHA"
-          test "$(git rev-parse HEAD)" = "$DEPLOYMENT_SHA"
-          test "$(tail -1 deps/package.tsv | cut -f3)" = "$PACKAGE_SHA"
-          version=$(tail -1 deps/package.tsv | cut -f2)
-          echo "TAG=v${version}-${PACKAGE_SHA:0:12}-$DEPLOYMENT_SHA" >> "$GITHUB_ENV"
-      - name: Build one OCI archive with build provenance
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = JohanHartmanGroupBioteam/BreastSubtypeR-online
+          test "$PUBLIC_REPO" = true
+          test "$GITHUB_REF" = refs/heads/main
+          [[ $APPROVED_DEPLOYMENT =~ ^[0-9a-f]{40}$ ]]
+          test "$DEP_SHA" = "$APPROVED_DEPLOYMENT"
+          test "$GITHUB_SHA" = "$APPROVED_DEPLOYMENT"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$PACKAGE_SHA" = 435ddf764d239c7483f9506c5c4180b744c2ac05
+          test "$HOST_KIND" = github-hosted
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$VERSION_ID" = 24.04
+          [[ $RECIPIENT =~ ^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$ ]]
+          for tool in docker skopeo python3 google-chrome jq; do command -v "$tool" >/dev/null; done
+          mkdir -m 700 "$RUNNER_TEMP/bsr05"
+          echo "DISK=$RUNNER_TEMP/bsr05" >> "$GITHUB_ENV"
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify approved pins and materialize the reviewed build inputs
+        env:
+          BUILD_AUTHORIZATION: ${{ needs.build_review.outputs.authorization }}
         run: |
-          docker buildx create --driver docker-container --name bsr-release --use
-          docker buildx build --platform linux/amd64 --provenance=mode=max \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          set -euo pipefail
+          python3 validation/release-control.py verify-build
+          python3 validation/release_source.py "$DISK"
+      - name: Build one AMD64 OCI archive with provenance
+        run: |
+          set -euo pipefail
+          builder="bsr05-$GITHUB_RUN_ID"
+          docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          trap 'docker buildx rm "$builder" >/dev/null' EXIT
+          docker buildx build --builder "$builder" --platform linux/amd64 \
+            --provenance=mode=max --sbom=false \
+            --build-context "package_source=$DISK/package-input" \
+            --build-arg "BSR_DEPLOYMENT_REVISION=$DEP_SHA" \
+            --label "org.breastsubtyper.package.revision=$PACKAGE_SHA" \
+            --label "org.breastsubtyper.package.tree=$(jq -er .package_tree "$DISK/source.json")" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --metadata-file "$RUNNER_TEMP/build-metadata.json" \
-            -t "ghcr.io/johanhartmangroupbioteam/breastsubtyper-online:$TAG" \
-            --output "type=oci,dest=$RUNNER_TEMP/release.oci.tar" .
-      - name: Validate the AMD64 image from that archive
+            --metadata-file "$DISK/build.json" -t bsr-release:checked \
+            --output "type=oci,oci-mediatypes=true,dest=$DISK/release.oci.tar" "$DISK/image-input"
+          chmod 0400 "$DISK/release.oci.tar"
+      - name: Import the archive and bind its platform to the tested local ID
         run: |
-          skopeo --override-os linux --override-arch amd64 copy \
-            "oci-archive:$RUNNER_TEMP/release.oci.tar" docker-daemon:breastsubtyper-online:release-check
-          python3 validation/verify-oci.py "$RUNNER_TEMP/release.oci.tar" "$RUNNER_TEMP/build-metadata.json" \
-            "$(docker image inspect --format '{{.Id}}' breastsubtyper-online:release-check)"
-          bash validation/verify.sh breastsubtyper-online:release-check "$RUNNER_TEMP/bsr-results"
-      - name: Publish the validated archive to a new version tag
+          set -euo pipefail
+          archive="oci-archive:$DISK/release.oci.tar"
+          root=$(jq -er '."containerimage.digest"' "$DISK/build.json")
+          test "$root" = "sha256:$(skopeo inspect --raw "$archive" | sha256sum | cut -d' ' -f1)"
+          skopeo --override-os linux --override-arch amd64 copy "$archive" docker-daemon:bsr04:candidate
+          config=$(docker image inspect -f '{{.Id}}' bsr04:candidate)
+          python3 validation/verify-oci.py "$DISK/release.oci.tar" "$DISK/build.json" "$config" \
+            --source "$DISK/source.json" --record "$DISK/identity.json"
+      - name: Run every accepted Task 04B stage against the imported config digest
+        run: |
+          set -euo pipefail
+          python3 -m venv "$DISK/venv"
+          "$DISK/venv/bin/pip" install --only-binary=:all: --require-hashes --no-cache-dir \
+            -r validation/integrated/browser-requirements.txt
+          python3 validation/task04b/suite.py
+      - name: Seal the validated archive and aggregate evidence
+        id: seal
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash validation/publish.sh
-      - name: Record aggregate measurements
+          BUILD_AUTHORIZATION: ${{ needs.build_review.outputs.authorization }}
+          RECIPIENT: ${{ vars.GHCR_HANDOFF_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$DISK/handoff"
+          python3 validation/release-control.py seal
+          bash validation/release-age.sh
+          "$DISK/age" --encrypt -r "$RECIPIENT" -o "$DISK/handoff/release.oci.age" "$DISK/release.oci.tar"
+      - name: Retain the encrypted archive and decision receipt
+        id: handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: validated-oci-${{ github.run_id }}
+          path: |
+            ${{ env.DISK }}/handoff/release.oci.age
+            ${{ env.DISK }}/handoff/receipt.json
+          if-no-files-found: error
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+      - name: Verify the immutable handoff was created
+        env:
+          ARTIFACT_ID: ${{ steps.handoff.outputs.artifact-id }}
+        run: '[[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]]'
+      - name: Retire plaintext validation material
         if: always()
-        run: bash validation/summary.sh "$RUNNER_TEMP/bsr-results" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -euo pipefail
+          for id in $(docker ps -aq --filter "label=bsr04.job=$GITHUB_RUN_ID"); do docker rm -fv "$id"; done
+          if docker image inspect bsr04:candidate >/dev/null 2>&1; then docker image rm -f bsr04:candidate; fi
+          sudo -n rm -rf -- "$RUNNER_TEMP/bsr05"
+          test ! -e "$RUNNER_TEMP/bsr05"
+          test -z "$(docker ps -aq --filter "label=bsr04.job=$GITHUB_RUN_ID")"
+
+  publish:
+    needs: validate
+    environment: ghcr-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env:
+      ARTIFACT_ID: ${{ needs.validate.outputs.artifact_id }}
+      RECEIPT_SHA: ${{ needs.validate.outputs.receipt_sha }}
+      ROOT_DIGEST: ${{ needs.validate.outputs.root_digest }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require this run's explicit human publication decision
+        env:
+          READ_APPROVAL_TOKEN: ${{ github.token }}
+          APPROVED_DEPLOYMENT: ${{ vars.GHCR_APPROVED_DEPLOYMENT_SHA }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
+          RELEASE_APPROVERS: ${{ vars.GHCR_RELEASE_APPROVERS }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DEP_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/bsr05"
+          DISK="$RUNNER_TEMP/bsr05" python3 validation/release-control.py authorize
+          echo "DISK=$RUNNER_TEMP/bsr05" >> "$GITHUB_ENV"
+      - name: Retrieve the validated artifact by immutable ID from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact_id }}
+          path: ${{ env.DISK }}/handoff
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Recover and verify the exact tested bytes
+        env:
+          AGE_IDENTITY: ${{ secrets.GHCR_HANDOFF_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          bash validation/release-age.sh
+          test -n "$AGE_IDENTITY"
+          printf '%s\n' "$AGE_IDENTITY" > "$DISK/key"
+          unset AGE_IDENTITY
+          trap 'rm -f -- "$DISK/key"' EXIT
+          "$DISK/age" --decrypt -i "$DISK/key" -o "$DISK/release.oci.tar" "$DISK/handoff/release.oci.age"
+          chmod 0400 "$DISK/release.oci.tar"
+          python3 validation/release-control.py transfer
+      - name: Copy the same archive to a new tag and verify an anonymous digest pull
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash validation/publish.sh publish
+          jq --slurpfile audit "$DISK/approvals.json" '.authorization = $audit[0]' \
+            "$DISK/publication.json" > "$DISK/audited.json"
+          mv "$DISK/audited.json" "$DISK/publication.json"
+      - name: Retain the verified registry and source identities
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: publication-receipt-${{ github.run_id }}
+          path: ${{ env.DISK }}/publication.json
+          if-no-files-found: error
+      - name: Retire promotion scratch
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/bsr05"
+          test ! -e "$RUNNER_TEMP/bsr05"

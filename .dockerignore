@@ -9,3 +9,12 @@ deps/**
 !deps/package.tsv
 !deps/install.sh
 !deps/verify.R
+!hosted/
+hosted/**
+!hosted/Caddyfile
+!hosted/start.sh
+!hosted/start-script.sh
+!hosted/watch-scratch.py
+!hosted/worker.R
+!COPYING
+!NOTICE.md
