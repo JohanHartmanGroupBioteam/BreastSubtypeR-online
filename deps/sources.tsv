@@ -44,7 +44,7 @@ viridisLite	0.4.3	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/vi
 sourcetools	0.1.7-2	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/sourcetools_0.1.7-2.tar.gz	f4def2da2b18fc3c01badb27a614ad03799c0ea49370fa2511891b7720f6ba26
 xtable	1.8-8	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/xtable_1.8-8.tar.gz	14b0e84726581de68bbe836945b10d7580557d66daa2b629e7fadd65ec1f4084
 stringi	1.8.9	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/stringi_1.8.9.tar.gz	d620eeaa1fe369fdd185e20db3137955e33f9b4c4ce05917dc1e89f106299f0a
-BiocGenerics	0.60.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/BiocGenerics_0.60.0.tar.gz	7285a67ba4ee59e27875fd89141815f88415cea44ddd34630dc015b9456ad74d
+BiocGenerics	0.60.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/Archive/BiocGenerics/BiocGenerics_0.60.0.tar.gz	7285a67ba4ee59e27875fd89141815f88415cea44ddd34630dc015b9456ad74d
 MatrixGenerics	1.26.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/MatrixGenerics_1.26.0.tar.gz	f03f189759654a0ed60b25183d1fd082b9523517ba6b51214bd36352df9a7b15
 GetoptLong	1.1.1	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/GetoptLong_1.1.1.tar.gz	0d33d1f05672581bd6ea83c465d62fb8ebcb5489858d106d424bafd3efa13c9c
 Matrix	1.7-6	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/Matrix_1.7-6.tar.gz	1e1c709289d63ca814d9c2ddc85e44c179dba628f137350e3ca1e903d94cbabc
@@ -58,8 +58,8 @@ isoband	0.3.0	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/isoban
 foreach	1.5.2	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/foreach_1.5.2.tar.gz	09b28094b55ddf0a16cfe0d41370e18471e8b61991b91a5975430f465a0a273b
 e1071	1.7-17	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/e1071_1.7-17.tar.gz	8f4b79947dd280baa0536c415631eb04f7772c0b40b7bb4dcbc8667cff1fdc12
 limma	4.0.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/limma_4.0.0.tar.gz	812833d1b99f313700d585ba99b5d430a5ef909d80c5e861ae9365cd7a7a7ab4
-Biobase	2.74.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/Biobase_2.74.0.tar.gz	5d75a089d853c8c19c388f2b88354ba29480db1e1c7788a63fd27c20d1ee22fa
-S4Vectors	0.52.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/S4Vectors_0.52.0.tar.gz	ca5f72c17c5f27742d3ead1e48e0a665fc5e00a70e50a7d42921e03d9ad01db0
+Biobase	2.74.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/Archive/Biobase/Biobase_2.74.0.tar.gz	5d75a089d853c8c19c388f2b88354ba29480db1e1c7788a63fd27c20d1ee22fa
+S4Vectors	0.52.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/Archive/S4Vectors/S4Vectors_0.52.0.tar.gz	ca5f72c17c5f27742d3ead1e48e0a665fc5e00a70e50a7d42921e03d9ad01db0
 memoise	2.0.1	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/memoise_2.0.1.tar.gz	d2c1018e70a8548bbf959cf82e5f054588c9cb63a9ecfb21028931cf0061a48b
 fontawesome	0.5.3	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/fontawesome_0.5.3.tar.gz	e7bf55a0db08b3cbec7c1140a77ee454650d07a0673d2c38d35add847e4f8c26
 jquerylib	0.1.4	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/jquerylib_0.1.4.tar.gz	6573a4632c5d5317526eeab896b810284bab55d82deeadea70c9256203bb8f77
@@ -85,7 +85,7 @@ XVector	0.54.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/XVec
 shiny	1.15.0	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/shiny_1.15.0.tar.gz	94bdb43f6bc153a497e0687a8fe057b2af40c92e251df176afba7fc60659815c
 tibble	3.3.1	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/tibble_3.3.1.tar.gz	ec7db482744b3f37ec31d4533417173a43a37d2da15f3c72b6aa286d27d97164
 GenomicRanges	1.66.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/GenomicRanges_1.66.0.tar.gz	fc0706674f7ebd373c8412371251407391397fab276a6685b3e51a55fa41aa51
-SparseArray	1.13.5	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/SparseArray_1.13.5.tar.gz	c0a7dea7bd9d970f60315fd5bab5db3420d17bcb320b35791e7edc9d5c0f0836
+SparseArray	1.13.5	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/Archive/SparseArray/SparseArray_1.13.5.tar.gz	c0a7dea7bd9d970f60315fd5bab5db3420d17bcb320b35791e7edc9d5c0f0836
 dplyr	1.2.1	https://packagemanager.posit.co/cran/2026-11-25/src/contrib/dplyr_1.2.1.tar.gz	fbaccd3d0bbe7c29410581afd2aad0d57183c5867958b4678a69f959d0d2af43
 DelayedArray	0.40.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/DelayedArray_0.40.0.tar.gz	256e3699d8d7012d0af4e19ce7c31119d43d2a1a9811464bd075eb7126c6e63c
 SummarizedExperiment	1.44.0	https://bioconductor.posit.co/packages/3.24/bioc/src/contrib/SummarizedExperiment_1.44.0.tar.gz	9bb17dd9516303cbb1b5b68b1e0215ec1d05aa693d70971e5c7eb6852dbdcbad

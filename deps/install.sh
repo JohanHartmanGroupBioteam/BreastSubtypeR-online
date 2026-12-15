@@ -24,9 +24,8 @@ while IFS=$'\t' read -r package version url digest; do
 done < <(tail -n +2 "$spec/sources.tsv")
 
 IFS=$'\t' read -r package version revision digest < <(tail -n +2 "$spec/package.tsv")
-fetch "https://codeload.github.com/JohanHartmanGroupBioteam/BreastSubtypeR/tar.gz/$revision" "$digest" package.tar.gz
-mkdir source
-tar -xzf package.tar.gz --strip-components=1 -C source
+printf '%s  %s\n' "$digest" /bsr-input/package.tar | sha256sum --check --status
+tar -xf /bsr-input/package.tar
 Rscript --vanilla -e 'd <- read.dcf("source/DESCRIPTION"); stopifnot(d[1,"Package"] == "BreastSubtypeR", d[1,"Version"] == commandArgs(TRUE)[1])' "$version"
 R CMD INSTALL --no-multiarch -l "$R_LIBS" source
 (cd "$R_LIBS/$package" && sha256sum -c "$spec/assets.sha256")

@@ -1,0 +1,67 @@
+{
+  "guard": [
+    {"check":"guard-unit","status":"PASS"}
+  ],
+  "inventory": [
+    {"acct":[],"check":"user-and-system-bits-base","count":0,"owned_or_group1000_writable":[],"setid":["/usr/bin/chage","/usr/bin/chfn","/usr/bin/chsh","/usr/bin/expiry","/usr/bin/gpasswd","/usr/bin/mount","/usr/bin/passwd","/usr/bin/s6-overlay-preinit","/usr/bin/su","/usr/bin/sudo.ws","/usr/bin/umount","/usr/lib/dbus-1.0/dbus-daemon-launch-helper","/usr/sbin/pam_extrausers_chkpwd","/usr/sbin/unix_chkpwd"]},
+    {"acct":[],"check":"user-and-system-bits-image","count":1,"owned_or_group1000_writable":["/tmp/bsr-hosted"],"setid":["/usr/bin/chage","/usr/bin/chfn","/usr/bin/chsh","/usr/bin/expiry","/usr/bin/gpasswd","/usr/bin/mount","/usr/bin/passwd","/usr/bin/s6-overlay-preinit","/usr/bin/su","/usr/bin/sudo.ws","/usr/bin/umount","/usr/lib/dbus-1.0/dbus-daemon-launch-helper","/usr/sbin/pam_extrausers_chkpwd","/usr/sbin/unix_chkpwd"]},
+    {"base":"sha256:e1d27def9a616b1af71997f9e7fde05591328042ad10eebf118b460ffafe9a5b","check":"image-identity","layers":27},
+    {"check":"dependency-inventory","count":421,"sha256":"d66f970656a2c1bad4dc7bc2836a70ae545784bdae25682f5ecbe63751c31897","source":"OS"},
+    {"check":"dependency-inventory","count":159,"sha256":"003c1f71328fa6571b670f9a3a64736ad9e6013707c8de7a120189f0fc9e03ac","source":"R"},
+    {"check":"layers-runtime-assets-lock","lock_sha256":"b2a406a56a9fca964bea92d3a89580e573ed30528e736fb82ef37dcab2a21446","locked":91,"status":"PASS"}
+  ],
+  "shell": [
+    {"check":"shell-and-guards","child_startup_status":[23,17],"profile_and_marker":"PASS","system_and_system2":"PASS"},
+    {"check":"shell_and_guards","status":"PASS"}
+  ],
+  "lifecycle": [
+    {"args":["-c","./start-script.sh;"],"check":"chart-outer","init":null,"mounts":0,"path":"/bin/sh","readonly":false,"tmpfs":null,"user":"1000:1000"},
+    {"check":"kernel-mounts","scratch_on_root":true},
+    {"check":"namespace-init","pid1_is_supervisor":true,"roles":["gateway","guard","worker"]},
+    {"check":"service-listeners"},
+    {"cap_eff":0,"check":"chart-contract","listeners":["3838 wildcard","3839 loopback"],"no_new_privs":true,"no_persistent_mount":true,"pid1":"bash supervisor","roles":["gateway","guard","worker"],"root_readonly":false,"swap":"0","uidgid":"1000:1000"},
+    {"check":"writable-root-layer","outside_paths":[],"outside_private":0,"runtime_mount_writable":{"/dev/mqueue":true,"/dev/pts":false,"/dev/shm":true,"/etc/hostname":false,"/etc/hosts":false,"/etc/resolv.conf":false,"/proc/sys":false,"/sys":false}},
+    {"check":"protected-files-and-startup-provenance","status":"PASS"},
+    {"actual":0,"check":"exit-observed","expected":0},
+    {"check":"normal-term","exit":0,"scratch_removed":true},
+    {"actual":137,"check":"exit-observed","expected":137},
+    {"check":"child-recovery","exit":137,"role":"worker","scratch_removed":true,"signal":"KILL"},
+    {"actual":0,"check":"exit-observed","expected":0},
+    {"check":"restart-after-failure","role":"worker","signal":"KILL","status":"PASS"},
+    {"actual":137,"check":"exit-observed","expected":137},
+    {"check":"child-recovery","exit":137,"role":"gateway","scratch_removed":true,"signal":"KILL"},
+    {"actual":0,"check":"exit-observed","expected":0},
+    {"check":"restart-after-failure","role":"gateway","signal":"KILL","status":"PASS"},
+    {"actual":75,"check":"exit-observed","expected":75},
+    {"check":"child-recovery","exit":75,"role":"worker","scratch_removed":true,"signal":"STOP"},
+    {"actual":0,"check":"exit-observed","expected":0},
+    {"check":"restart-after-failure","role":"worker","signal":"STOP","status":"PASS"},
+    {"check":"lifecycle","status":"PASS"}
+  ],
+  "gateway": [
+    {"all_upstream_body_bytes_zero":true,"check":"gateway-cases","count":22},
+    {"check":"gateway","status":"PASS"}
+  ],
+  "metadata": [
+    {"body_submitted":false,"check":"websocket-refused-declaration","declared_bytes":100,"requests":1,"status":"refused"}
+  ],
+  "science": [
+    {"check":"example-production","columns":32,"example":"oslo","plots":2,"rows":102,"status":"PASS"},
+    {"check":"retired-download"},
+    {"check":"example-production","columns":32,"example":"tcga","plots":2,"rows":100,"status":"PASS"},
+    {"changed_outside":0,"check":"legitimate-scratch","interval_s":0.5},
+    {"check":"two-sessions-direct-SSP.ROR","comparisons":4},
+    {"auto_iterations":100,"check":"mapping-dispatch","impute":false,"raw":[false,true],"raw_length":true},
+    {"check":"direct-PAM50","comparisons":2,"example":"OSLO"},
+    {"check":"direct-AUTO","comparisons":1,"example":"TCGA"},
+    {"check":"scientific","status":"PASS"}
+  ],
+  "pressure": [
+    {"actual":73,"check":"exit-observed","expected":73},
+    {"check":"scratch-trip","exit":73,"proposed_write":68157440,"resource":"bytes","restart":"ready, clean"},
+    {"actual":73,"check":"exit-observed","expected":73},
+    {"check":"scratch-trip","exit":73,"proposed_write":4160,"resource":"entries","restart":"ready, clean"},
+    {"check":"scratch-symlink","outside_traversal":false},
+    {"check":"pressure","status":"PASS"}
+  ]
+}

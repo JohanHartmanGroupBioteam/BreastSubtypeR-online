@@ -1,0 +1,73 @@
+{
+  "release": "BreastSubtypeR Online 1.7.1",
+  "maintainer": "Emmanouil Sifakis",
+  "decision_date": "2026-12-14",
+  "decision": "approved",
+  "authority": "Explicit maintainer decision in the Task 05B closure request. The earlier pending decision document is preserved as evidence.",
+  "statement": "I approve the documented component-licence-based redistribution decision for the specified BreastSubtypeR Online release, including the recorded residual aggregate-image and trademark uncertainties.\n\nThis approval is limited to the exact reviewed deployment and distribution materials. It does not constitute formal legal clearance or individual Canonical authorization.",
+  "risk_acceptance": {
+    "aggregate_image": "Accepted for these exact inputs. The combined filesystem may implicate separate system-image rights.",
+    "trademarks": "Accepted for these exact inputs. Passive inclusion of internal Ubuntu identifiers and the five artwork files may constitute association. No endorsement or promotional use."
+  },
+  "evidence_sha256": {
+    "FINAL_DISTRIBUTION_DECISION.md": "d9dd81e23272539539465073e67f77faedb7c3d19839322e75cbfd8e8cf00378",
+    "SHA256SUMS": "1930b2f83b2acfb8632a8c67084b8d4f763a2573d3550dd302f14378b3a82667",
+    "DECISION_SHA256SUMS": "f421e1cf791f408479a5c0397a05902e9c22665e18562cf866753cd54ebb813b"
+  },
+  "package": {
+    "repository": "JohanHartmanGroupBioteam/BreastSubtypeR",
+    "version": "1.7.1",
+    "commit": "435ddf764d239c7483f9506c5c4180b744c2ac05",
+    "tree": "07dfa8a7082f39f56c309d9c1b645b699026ae79",
+    "archive_sha256": "bf901d1d65c5363011cfb76eddddde63d5c1da37ab498b16135c408733f84bd6",
+    "tree_listing_sha256": "a75ed75037b34506953384b97a533b3acb371b15e55ac1aebb80323ce5e3f5f1",
+    "validation_run": 49288414518,
+    "validation_check": 151649140888
+  },
+  "deployment": {
+    "repository": "JohanHartmanGroupBioteam/BreastSubtypeR-online",
+    "parent": "dadd78bc7d2ca4fd2753252849956c35354dbddf",
+    "reviewed_tree": "0abe435e6b3ea3b41246ce317e26cea6cdf33638",
+    "reviewed_patch_sha256": "101abf6ce050b223a1b56d40e4dc70dec05f1803c3ec5d1e194b942416d194e9",
+    "runtime_inputs_sha256": "f26770c56191381a37d16e9361bf235cce02b1f0b58be3272b170ea5f1215cd2",
+    "dependency_lock_sha256": "b2a406a56a9fca964bea92d3a89580e573ed30528e736fb82ef37dcab2a21446",
+    "observer_inputs_sha256": "775783bb27c9dfe57112e31338d1a444d3d2356129f5eea6437c8aafa778985f",
+    "platform": "linux/amd64",
+    "rocker_shiny_base_manifest": "sha256:e1d27def9a616b1af71997f9e7fde05591328042ad10eebf118b460ffafe9a5b",
+    "R": "4.6.2",
+    "Bioconductor": "3.24",
+    "pebble_revision": "f036f355de3580c85ce04b30d4cf284e928b8afb"
+  },
+  "companion_archives": [
+    {
+      "name": "BreastSubtypeR-Online-1.7.1-Source.zip",
+      "bytes": 961410728,
+      "sha256": "6610e32eb7874891dd6ec58e7844ec6431042dd58ad262f01bd41c20ae21812b"
+    },
+    {
+      "name": "BreastSubtypeR-Online-1.7.1-Notices.zip",
+      "bytes": 2421803,
+      "sha256": "aef4f5cbfdab577807e1a3984111e1ba06271a05e1c83b6cb3778391d468b084"
+    },
+    {
+      "name": "BreastSubtypeR-Online-1.7.1-Pebble-source-notices.zip",
+      "bytes": 38283438,
+      "sha256": "38dbe31264de0e84abac0310616cfb85c22f4d306e25c29769805956dc3645b6"
+    }
+  ],
+  "custody": {
+    "owner": "Emmanouil Sifakis",
+    "status": "accepted",
+    "duties": "Maintain the exact set, original credits, independent backup, continuity and free equivalent access while any matching binary is offered, including by digest. Honor surviving obligations after retirement. Suspend affected distribution on loss of required access until the exact materials are restored."
+  },
+  "delivery": "Provide all three original ZIPs and checksums as free version-specific GitHub Release assets and as a separate non-executable companion in the same GHCR package. Place directions beside the binary. Verify anonymous retrieval, integrity and same-place access before offering the application. Include the set with offline copies.",
+  "scope": "Preserve the reviewed hosted-only architecture, examples only, disabled visitor uploads, Storage = None and existing public-feature restrictions. A separate decision is required for changed distribution or runtime inputs.",
+  "exclusions": [
+    "workflow activation",
+    "permissions changes",
+    "image build",
+    "publication",
+    "Serve deployment",
+    "expenditure"
+  ]
+}

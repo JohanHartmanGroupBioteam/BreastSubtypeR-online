@@ -1,0 +1,23 @@
+args <- commandArgs(TRUE)
+.libPaths(c(args[1], .libPaths()))
+stopifnot(normalizePath(dirname(find.package("BreastSubtypeR")))==normalizePath(args[1]))
+wrapper <- args[2]
+fails <- function() inherits(try(sys.source(wrapper,new.env()),silent=TRUE),"try-error")
+Sys.setenv(BSR_HOSTED_PROFILE="example-only")
+stopifnot(fails())
+options(BreastSubtypeR.workerAddress="127.0.0.1")
+Sys.unsetenv(c("BSR_HOSTED_PROFILE","BSR_MAX_ITERATIONS"))
+stopifnot(fails())
+for (mode in c("local","UNKNOWN","research-uploads")) {
+    Sys.setenv(BSR_HOSTED_PROFILE=mode)
+    stopifnot(fails())
+}
+Sys.setenv(BSR_HOSTED_PROFILE="example-only",BSR_MAX_ITERATIONS="101")
+stopifnot(fails())
+Sys.setenv(BSR_MAX_ITERATIONS="50")
+stopifnot(fails())
+Sys.setenv(BSR_MAX_ITERATIONS="10x")
+stopifnot(fails())
+Sys.setenv(BSR_MAX_ITERATIONS="100")
+stopifnot(!fails())
+cat("PASS wrapper missing, local, unknown, held research, over-cap and invalid settings refused; pilot accepted.\n")
