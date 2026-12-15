@@ -55,7 +55,7 @@ def require(ok, reason):
 
 def git(repo, *args):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.check_output(["git", "-c", "credential.helper=", "-C", str(repo), *args], env=env)
+    return subprocess.check_output(["git", "--no-replace-objects", "-c", "credential.helper=", "-C", str(repo), *args], env=env)
 
 def runtime_index(repo, revision):
     entries = git(repo, "ls-tree", "-rz", "--full-tree", revision, "--", *RUNTIME_FILES)
@@ -66,6 +66,75 @@ def verify_pin(data, requested):
     expected = ("package\tversion\tcommit\tarchive_sha256\n"
                 f"BreastSubtypeR\t{PACKAGE_VERSION}\t{APPROVED_PACKAGE}\t{ARCHIVE_HASH}\n")
     require(requested == APPROVED_PACKAGE and data == expected.encode(), "Unapproved package source or checksum")
+
+
+# Independent pins from the approved handoff. No hash of a future activation tree.
+MARKER = "hosted/release-approval.json"
+APPROVAL = "hosted/distribution-approval.json"
+APPROVAL_SHA = "7a11001ea561731002a67649c37c7194faa575fa4239e504c3480dcd9a072442"
+MARKER_SHA = "6a904fde5f2bbcb9b3b3d4620515b4b4d0f243a104637f0f87fd873fcf842e6e"
+COMPANIONS = (
+    ("BreastSubtypeR-Online-1.7.1-Source.zip", 961410728,
+     "6610e32eb7874891dd6ec58e7844ec6431042dd58ad262f01bd41c20ae21812b"),
+    ("BreastSubtypeR-Online-1.7.1-Notices.zip", 2421803,
+     "aef4f5cbfdab577807e1a3984111e1ba06271a05e1c83b6cb3778391d468b084"),
+    ("BreastSubtypeR-Online-1.7.1-Pebble-source-notices.zip", 38283438,
+     "38dbe31264de0e84abac0310616cfb85c22f4d306e25c29769805956dc3645b6"),
+)
+
+
+def committed_file(root, deployment, name):
+    """Check the commit, index and checkout. Never resolve a path from the marker."""
+    entry = git(root, "ls-tree", "-z", deployment, "--", name)
+    require(re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(name.encode()) + rb"\x00", entry),
+            "Expected one ordinary tracked blob: " + name)
+    oid = entry.split(b"\t")[0].split()[-1].decode()
+    require(git(root, "ls-files", "--stage", "-z", "--", name) == f"100644 {oid} 0\t{name}\0".encode(),
+            "Index differs from deployment: " + name)
+    path = root / name
+    require(not path.parent.is_symlink() and not path.is_symlink() and path.is_file()
+            and path.resolve() == root.resolve() / name, "Unsafe checkout path: " + name)
+    data = git(root, "cat-file", "blob", oid)
+    require(path.read_bytes() == data, "Working bytes differ from deployment: " + name)
+    return data
+
+
+def verify_distribution(root, deployment):
+    """Authenticate approval and archive identities only. ZIP delivery needs separate byte checks."""
+    require(re.fullmatch("[0-9a-f]{40}", deployment) and
+            git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+            == deployment, "Approval requires the exact deployment commit")
+    marker = committed_file(root, deployment, MARKER)
+    require(hashlib.sha256(marker).hexdigest() == MARKER_SHA and json.loads(marker) == {
+        "approved_public_package_commit": APPROVED_PACKAGE, "distribution_review_record": APPROVAL,
+        "distribution_review_sha256": APPROVAL_SHA}, "Wrong approval marker")
+    data = committed_file(root, deployment, APPROVAL)
+    require(hashlib.sha256(data).hexdigest() == APPROVAL_SHA, "Unapproved distribution document")
+    record = json.loads(data)
+    require(record["decision"] == "approved" and record["maintainer"] == "Emmanouil Sifakis"
+            and record["release"] == f"BreastSubtypeR Online {PACKAGE_VERSION}"
+            and record["custody"]["status"] == "accepted", "Invalid approval decision")
+    require(record["package"] == dict(repository=PACKAGE_REPO, version=PACKAGE_VERSION,
+            commit=APPROVED_PACKAGE, tree=PACKAGE_TREE, archive_sha256=ARCHIVE_HASH,
+            tree_listing_sha256=PACKAGE_HASH, validation_run=RUN_ID, validation_check=CHECK_ID),
+            "Distribution approval belongs to another package")
+    dep = record["deployment"]
+    require(dep["repository"] == "JohanHartmanGroupBioteam/BreastSubtypeR-online"
+            and dep["parent"] == "dadd78bc7d2ca4fd2753252849956c35354dbddf"
+            and dep["reviewed_tree"] == "0abe435e6b3ea3b41246ce317e26cea6cdf33638"
+            and dep["platform"] == "linux/amd64" and dep["runtime_inputs_sha256"] == RUNTIME_HASH
+            and dep["observer_inputs_sha256"] == OBSERVER_HASH
+            and dep["dependency_lock_sha256"] == hashlib.sha256(
+                committed_file(root, deployment, "deps/sources.tsv")).hexdigest(), "Wrong approved inputs")
+    pin_data = committed_file(root, deployment, PIN)
+    verify_pin(pin_data, APPROVED_PACKAGE)
+    frozen = runtime_index(root, deployment)
+    observers = git(root, "ls-tree", "-rz", "--full-tree",
+                    deployment, "--", *OBSERVER_FILES)
+    require(hashlib.sha256(observers).hexdigest() == OBSERVER_HASH, "Unapproved observer inputs")
+    require(record["companion_archives"] == [dict(name=n, bytes=b, sha256=h) for n, b, h in COMPANIONS],
+            "Unapproved companion manifest")
+    return frozen, pin_data
 
 
 def clone_devel(root, repo):
@@ -135,11 +204,7 @@ def prepare(root, work):
     require(git(root, "ls-remote", "--exit-code", DEPLOYMENT, "refs/heads/main").split()[0].decode() == deployment,
             "Proposed deployment is not current public main")
     require(not git(root, "status", "--porcelain"), "Release checkout contains uncommitted changes")
-    frozen = runtime_index(root, deployment)
-    observer = git(root, "ls-tree", "-rz", "--full-tree", deployment, "--", *OBSERVER_FILES)
-    require(hashlib.sha256(observer).hexdigest() == OBSERVER_HASH, "Inherited release or validation helper changed")
-    pin_data = git(root, "show", deployment + ":" + PIN)
-    verify_pin(pin_data, package)
+    frozen, pin_data = verify_distribution(root, deployment)
     subprocess.run([sys.executable, root/"validation/release-gate.py"], check=True)
     verify_production(read_api(f"/actions/runs/{RUN_ID}"), read_api(f"/actions/jobs/{CHECK_ID}"),
                       read_api(f"/check-runs/{CHECK_ID}"))
@@ -159,7 +224,8 @@ def prepare(root, work):
         target.chmod(int(mode, 8) & 0o777)
     (context/PIN).write_bytes(pin_data)
     (context/PIN).chmod(0o644)
-    receipt = dict(deployment=deployment, deployment_tree=git(root, "rev-parse", "HEAD^{tree}").decode().strip(),
+    receipt = dict(distribution_sha256=APPROVAL_SHA, deployment=deployment,
+                   deployment_tree=git(root, "rev-parse", "HEAD^{tree}").decode().strip(),
                    reviewed_runtime=REVIEWED_RUNTIME, reviewed_runtime_tree=REVIEWED_TREE, runtime_hash=RUNTIME_HASH,
                    reviewed_observer_hash=OBSERVER_HASH, reviewed_package=REVIEWED_PACKAGE,
                    **package_receipt(), run=run_id,

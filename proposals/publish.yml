@@ -24,7 +24,31 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
+  build_review:
+    if: github.actor_id == '29406706' && github.actor == 'sifakise' && github.run_attempt == '1'
+    environment: ghcr-build
+    outputs:
+      authorization: ${{ steps.review.outputs.authorization }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require maintainer approval for this dispatch and both commits
+        id: review
+        env:
+          READ_APPROVAL_TOKEN: ${{ github.token }}
+          APPROVED_DEPLOYMENT: ${{ vars.GHCR_APPROVED_DEPLOYMENT_SHA }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
+        run: python3 validation/release-control.py authorize-build
+
   validate:
+    needs: build_review
     runs-on: ubuntu-24.04
     timeout-minutes: 135
     permissions:
@@ -64,7 +88,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify approved pins and materialize the reviewed build inputs
-        run: python3 validation/release_source.py "$DISK"
+        env:
+          BUILD_AUTHORIZATION: ${{ needs.build_review.outputs.authorization }}
+        run: |
+          set -euo pipefail
+          python3 validation/release-control.py verify-build
+          python3 validation/release_source.py "$DISK"
       - name: Build one AMD64 OCI archive with provenance
         run: |
           set -euo pipefail
@@ -102,6 +131,7 @@ jobs:
       - name: Seal the validated archive and aggregate evidence
         id: seal
         env:
+          BUILD_AUTHORIZATION: ${{ needs.build_review.outputs.authorization }}
           RECIPIENT: ${{ vars.GHCR_HANDOFF_RECIPIENT }}
         run: |
           set -euo pipefail
@@ -157,12 +187,14 @@ jobs:
       - name: Require this run's explicit human publication decision
         env:
           READ_APPROVAL_TOKEN: ${{ github.token }}
+          APPROVED_DEPLOYMENT: ${{ vars.GHCR_APPROVED_DEPLOYMENT_SHA }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
           RELEASE_APPROVERS: ${{ vars.GHCR_RELEASE_APPROVERS }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$DEP_SHA"
-          python3 validation/release-control.py authorize
           mkdir -m 700 "$RUNNER_TEMP/bsr05"
+          DISK="$RUNNER_TEMP/bsr05" python3 validation/release-control.py authorize
           echo "DISK=$RUNNER_TEMP/bsr05" >> "$GITHUB_ENV"
       - name: Retrieve the validated artifact by immutable ID from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -188,7 +220,12 @@ jobs:
       - name: Copy the same archive to a new tag and verify an anonymous digest pull
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: bash validation/publish.sh publish
+        run: |
+          set -euo pipefail
+          bash validation/publish.sh publish
+          jq --slurpfile audit "$DISK/approvals.json" '.authorization = $audit[0]' \
+            "$DISK/publication.json" > "$DISK/audited.json"
+          mv "$DISK/audited.json" "$DISK/publication.json"
       - name: Retain the verified registry and source identities
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
